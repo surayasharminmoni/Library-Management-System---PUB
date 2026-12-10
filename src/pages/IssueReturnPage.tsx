@@ -41,22 +41,19 @@ export function IssueReturnPage() {
   const activeMembers = db.members.filter((m) => m.status === 'Active');
   const availableBooks = db.books.filter((b) => b.availableCopies > 0);
 
-  const [selectedMemberId, setSelectedMemberId] = useState(
-    activeMembers[0]?.id || ''
-  );
-  const [selectedBookId, setSelectedBookId] = useState(
-    availableBooks[0]?.id || ''
-  );
+  const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [selectedBookId, setSelectedBookId] = useState('');
 
   useEffect(() => {
-    if (!activeMembers.some((m) => m.id === selectedMemberId)) {
-      setSelectedMemberId(activeMembers[0]?.id || '');
+    if (selectedMemberId && !activeMembers.some((m) => m.id === selectedMemberId)) {
+      setSelectedMemberId('');
+      setSelectedBookId('');
     }
   }, [activeMembers, selectedMemberId]);
 
   useEffect(() => {
-    if (!availableBooks.some((b) => b.id === selectedBookId)) {
-      setSelectedBookId(availableBooks[0]?.id || '');
+    if (selectedBookId && !availableBooks.some((b) => b.id === selectedBookId)) {
+      setSelectedBookId('');
     }
   }, [availableBooks, selectedBookId]);
   const [issueDate, setIssueDate] = useState(today);
@@ -115,10 +112,7 @@ export function IssueReturnPage() {
     }
     const updatedBook = db.books.find((b) => b.id === pendingIssue.bookId);
     if (updatedBook && updatedBook.availableCopies <= 1) {
-      const nextAvail = db.books.find(
-        (b) => b.id !== pendingIssue.bookId && b.availableCopies > 0
-      );
-      setSelectedBookId(nextAvail?.id || '');
+      setSelectedBookId('');
     }
   };
 
@@ -180,18 +174,18 @@ export function IssueReturnPage() {
   return (
     <div className="space-y-6">
       {/* Issue Book Panel */}
-      <div className="rounded-[12px] border border-indigo-100 bg-gradient-to-br from-white via-white to-indigo-50/30 p-5 shadow-xs">
+      <div className="rounded-[12px] border border-slate-200 bg-white p-5">
         <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-[#1E293B]">
+            <h2 className="text-sm font-semibold text-slate-900">
               Issue Book to Member
             </h2>
-            <p className="text-xs text-[#1E293B]/60">
-              Default loan duration is {db.settings.borrowingDurationDays} days ·
+            <p className="text-xs text-slate-500">
+              Select Member first to unlock Book &amp; Dates · Default loan duration is {db.settings.borrowingDurationDays} days ·
               Max {db.settings.maxBooksPerMember} active books per member
             </p>
           </div>
-          <span className="text-xs font-semibold text-emerald-600 tabular-nums">
+          <span className="text-xs font-semibold text-emerald-700 tabular-nums">
             {availableBooks.length} title(s) available
           </span>
         </div>
@@ -201,56 +195,71 @@ export function IssueReturnPage() {
           className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5 lg:items-end"
         >
           <div>
-            <label className="block text-xs font-medium text-[#1E293B]">
-              Select Member
+            <label className="block text-xs font-semibold text-slate-800">
+              1. Select Member
             </label>
             <select
               value={selectedMemberId}
-              onChange={(e) => setSelectedMemberId(e.target.value)}
+              onChange={(e) => {
+                setSelectedMemberId(e.target.value);
+                if (!e.target.value) setSelectedBookId('');
+              }}
               required
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="mt-1 w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              {activeMembers.length === 0 ? (
-                <option value="">No active members</option>
-              ) : (
-                activeMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName} ({m.memberCode})
-                  </option>
-                ))
-              )}
+              <option value="">
+                {activeMembers.length === 0 ? 'No active members' : 'Select Member'}
+              </option>
+              {activeMembers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.fullName} ({m.memberCode})
+                </option>
+              ))}
             </select>
           </div>
 
           <div className="lg:col-span-2">
-            <label className="block text-xs font-medium text-[#1E293B]">
-              Select Available Book
+            <label
+              className={`block text-xs font-semibold ${
+                selectedMemberId ? 'text-slate-800' : 'text-slate-400'
+              }`}
+            >
+              2. Select Available Book
             </label>
             <select
               value={selectedBookId}
+              disabled={!selectedMemberId}
               onChange={(e) => setSelectedBookId(e.target.value)}
               required
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="mt-1 w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              {availableBooks.length === 0 ? (
-                <option value="">No available books</option>
-              ) : (
-                availableBooks.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.title} — {b.availableCopies} avail. ({b.shelfNumber})
-                  </option>
-                ))
-              )}
+              <option value="">
+                {!selectedMemberId
+                  ? 'Select Member first'
+                  : availableBooks.length === 0
+                  ? 'No available books'
+                  : 'Select Available Book'}
+              </option>
+              {availableBooks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title} — {b.availableCopies} avail. ({b.shelfNumber})
+                </option>
+              ))}
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#1E293B]">
-              Issue Date
+            <label
+              className={`block text-xs font-semibold ${
+                selectedBookId ? 'text-slate-800' : 'text-slate-400'
+              }`}
+            >
+              3. Issue Date
             </label>
             <input
               type="date"
               required
+              disabled={!selectedBookId}
               value={issueDate}
               onChange={(e) => {
                 const nextIssue = e.target.value;
@@ -261,20 +270,25 @@ export function IssueReturnPage() {
                   );
                 }
               }}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm tabular-nums text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="mt-1 w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#1E293B]">
-              Expected Return
+            <label
+              className={`block text-xs font-semibold ${
+                selectedBookId && issueDate ? 'text-slate-800' : 'text-slate-400'
+              }`}
+            >
+              4. Expected Return
             </label>
             <input
               type="date"
               required
+              disabled={!selectedBookId || !issueDate}
               value={expectedReturnDate}
               onChange={(e) => setExpectedReturnDate(e.target.value)}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm tabular-nums text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="mt-1 w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
@@ -288,8 +302,15 @@ export function IssueReturnPage() {
             </div>
             <button
               type="submit"
-              disabled={activeMembers.length === 0 || availableBooks.length === 0}
-              className="inline-flex items-center justify-center gap-2 rounded-[10px] bg-[#4F46E5] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#4F46E5]/90 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+              disabled={
+                !selectedMemberId ||
+                !selectedBookId ||
+                !issueDate ||
+                !expectedReturnDate ||
+                activeMembers.length === 0 ||
+                availableBooks.length === 0
+              }
+              className="inline-flex items-center justify-center gap-2 rounded-[9px] bg-[#1D4ED8] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
               <span>Confirm Issue</span>
@@ -377,9 +398,9 @@ export function IssueReturnPage() {
 
       {/* Circulation & Return Table */}
       <div className="space-y-4">
-        <div className="flex flex-col gap-3 rounded-[12px] border border-[#1E293B]/10 bg-white p-4 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-3 rounded-[12px] border border-slate-200 bg-white p-4 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#1E293B]/45" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
@@ -388,11 +409,11 @@ export function IssueReturnPage() {
                 setPage(1);
               }}
               placeholder="Search loans by book, ISBN, or member..."
-              className="w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] py-2 pl-9 pr-3 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="w-full rounded-[9px] border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 rounded-[10px] border border-[#1E293B]/10 bg-[#F8FAFC] p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-[9px] border border-slate-200 bg-[#F4F7FA] p-1">
             {(['all', 'issued', 'overdue', 'returned'] as const).map((tab) => (
               <button
                 key={tab}
@@ -401,10 +422,10 @@ export function IssueReturnPage() {
                   setStatusFilter(tab);
                   setPage(1);
                 }}
-                className={`rounded-[8px] px-3 py-1.5 text-xs font-medium capitalize transition-colors whitespace-nowrap ${
+                className={`rounded-[7px] px-3 py-1.5 text-xs font-semibold capitalize transition-colors whitespace-nowrap ${
                   statusFilter === tab
-                    ? 'bg-white text-[#4F46E5] shadow-xs'
-                    : 'text-[#1E293B]/65 hover:text-[#1E293B]'
+                    ? 'bg-white text-[#1D4ED8] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {tab}
@@ -492,7 +513,7 @@ export function IssueReturnPage() {
                               Overdue ({overdueDays}d)
                             </span>
                           ) : (
-                            <span className="text-xs font-semibold text-[#4F46E5]">
+                            <span className="text-xs font-semibold text-[#1D4ED8]">
                               Issued
                             </span>
                           )}
@@ -514,7 +535,7 @@ export function IssueReturnPage() {
                                 : ' (Est.)'}
                             </span>
                           ) : (
-                            <span className="text-[#1E293B]/45">—</span>
+                            <span className="text-slate-400">—</span>
                           )}
                         </td>
                         <td className="px-5 py-3.5 text-right whitespace-nowrap">
@@ -534,7 +555,7 @@ export function IssueReturnPage() {
                               <button
                                 type="button"
                                 onClick={() => openReturnModal(loan)}
-                                className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#4F46E5] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4F46E5]/90"
+                                className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF]"
                               >
                                 <CornerDownLeft className="h-3.5 w-3.5" />
                                 <span>Return</span>
@@ -597,14 +618,14 @@ export function IssueReturnPage() {
                   required
                   value={actualReturnDate}
                   onChange={(e) => setActualReturnDate(e.target.value)}
-                  className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm tabular-nums text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                  className="mt-1 w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 outline-none focus:border-[#1D4ED8]"
                 />
               </div>
 
-              <div className="flex items-center justify-between rounded-[10px] border border-[#1E293B]/10 px-4 py-3 text-xs">
+              <div className="flex items-center justify-between rounded-[10px] border border-slate-200 px-4 py-3 text-xs">
                 <div>
-                  <p className="font-medium text-[#1E293B]">Overdue Summary</p>
-                  <p className="text-[#1E293B]/60 tabular-nums">
+                  <p className="font-semibold text-slate-900">Overdue Summary</p>
+                  <p className="text-slate-600 tabular-nums">
                     {previewOverdueDays} day(s) late @{' '}
                     {formatCurrency(
                       db.settings.fineRatePerDay,
@@ -624,17 +645,17 @@ export function IssueReturnPage() {
                 </p>
               )}
 
-              <div className="flex justify-end gap-2.5 border-t border-[#1E293B]/10 pt-4">
+              <div className="flex justify-end gap-2.5 border-t border-slate-200 pt-4">
                 <button
                   type="button"
                   onClick={() => setReturningLoan(null)}
-                  className="rounded-[10px] border border-[#1E293B]/15 bg-white px-4 py-2 text-xs font-medium text-[#1E293B] hover:bg-[#1E293B]/5"
+                  className="rounded-[9px] border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-[10px] bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-[#4F46E5]/90"
+                  className="rounded-[9px] bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
                 >
                   Confirm Return
                 </button>

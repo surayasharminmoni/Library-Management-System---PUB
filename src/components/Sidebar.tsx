@@ -106,9 +106,9 @@ export function Sidebar({
     role === 'admin' ? ADMIN_NAV : role === 'teacher' ? TEACHER_NAV : MEMBER_NAV;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-white border-r border-indigo-100/80">
+    <div className="flex h-full flex-col bg-white border-r border-slate-200">
       <div
-        className={`flex h-16 items-center border-b border-indigo-100/80 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/40 px-4 ${
+        className={`flex h-16 items-center border-b border-slate-200 bg-white px-4 ${
           collapsed ? 'justify-center' : 'justify-between'
         }`}
       >
@@ -119,13 +119,13 @@ export function Sidebar({
             onCloseMobile();
           }}
           title="Go to Dashboard"
-          className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5] rounded-[10px]"
+          className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] rounded-[10px]"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#4F46E5] to-violet-600 text-white shadow-xs transition-transform duration-150 hover:scale-105">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#0B1F3A] text-white transition-transform duration-150 hover:scale-105">
             <Library className="h-4 w-4" />
           </div>
           {!collapsed && (
-            <span className="truncate text-sm font-bold tracking-tight text-[#1E293B] whitespace-nowrap">
+            <span className="truncate text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap">
               {db.settings.libraryName}
             </span>
           )}
@@ -135,7 +135,7 @@ export function Sidebar({
           type="button"
           onClick={onCloseMobile}
           aria-label="Close navigation menu"
-          className="rounded-[10px] p-1.5 text-[#1E293B]/60 hover:bg-[#1E293B]/5 lg:hidden"
+          className="rounded-[9px] p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 lg:hidden"
         >
           <X className="h-4 w-4" />
         </button>
@@ -145,7 +145,7 @@ export function Sidebar({
             type="button"
             onClick={onToggleCollapse}
             aria-label="Collapse sidebar"
-            className="hidden rounded-[10px] p-1.5 text-[#1E293B]/60 transition-colors hover:bg-[#1E293B]/5 hover:text-[#1E293B] lg:inline-flex"
+            className="hidden rounded-[9px] p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 lg:inline-flex"
           >
             <PanelLeftClose className="h-4 w-4" />
           </button>
@@ -153,19 +153,19 @@ export function Sidebar({
       </div>
 
       {collapsed && (
-        <div className="hidden justify-center border-b border-[#1E293B]/10 py-2.5 lg:flex">
+        <div className="hidden justify-center border-b border-slate-200 py-2.5 lg:flex">
           <button
             type="button"
             onClick={onToggleCollapse}
             aria-label="Expand sidebar"
-            className="rounded-[10px] p-1.5 text-[#1E293B]/60 transition-colors hover:bg-[#1E293B]/5 hover:text-[#1E293B]"
+            className="rounded-[9px] p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
           >
             <PanelLeftOpen className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Primary Navigation">
+      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4" aria-label="Primary Navigation">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activePage === item.id;
@@ -180,19 +180,19 @@ export function Sidebar({
                 onCloseMobile();
               }}
               title={collapsed ? item.label : undefined}
-              className={`relative group flex w-full items-center rounded-[10px] px-3 py-2.5 text-sm font-medium transition-colors duration-150 whitespace-nowrap ${
+              className={`relative group flex w-full items-center rounded-[9px] px-3 py-2 text-[13px] font-medium transition-colors duration-150 whitespace-nowrap ${
                 collapsed ? 'justify-center' : 'justify-between'
               } ${
                 isActive
                   ? 'text-white'
-                  : 'text-[#1E293B]/75 hover:bg-[#4F46E5]/8 hover:text-[#1E293B]'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
               {isActive && (
                 <motion.span
                   layoutId={`active-nav-${role}`}
-                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                  className="absolute inset-0 rounded-[10px] bg-gradient-to-r from-[#4F46E5] to-violet-600 shadow-xs"
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute inset-0 rounded-[9px] bg-[#1D4ED8]"
                 />
               )}
               <span className="relative z-10 flex items-center gap-3 min-w-0">
@@ -200,7 +200,7 @@ export function Sidebar({
                   className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 ${
                     isActive
                       ? 'text-white'
-                      : 'text-[#1E293B]/55 group-hover:text-[#4F46E5]'
+                      : 'text-slate-400 group-hover:text-[#1D4ED8]'
                   }`}
                 />
                 {!collapsed && <span className="truncate">{item.label}</span>}
@@ -220,32 +220,24 @@ export function Sidebar({
       </nav>
 
       {!collapsed && (
-        <div
-          className={`border-t border-indigo-100/80 px-4 py-3.5 ${
-            role === 'admin'
-              ? 'bg-gradient-to-r from-slate-50 via-white to-amber-50/40'
-              : role === 'teacher'
-              ? 'bg-gradient-to-r from-indigo-50/50 via-white to-sky-50/40'
-              : 'bg-gradient-to-r from-emerald-50/50 via-white to-sky-50/40'
-          }`}
-        >
-          <p className="truncate text-xs font-semibold text-[#1E293B]">
+        <div className="border-t border-slate-200 bg-slate-50 px-4 py-3.5">
+          <p className="truncate text-xs font-semibold text-slate-900">
             {db.settings.libraryName}
           </p>
           <p
-            className={`mt-0.5 truncate text-xs ${
+            className={`mt-0.5 truncate text-xs font-medium ${
               role === 'admin'
                 ? 'text-slate-600'
                 : role === 'teacher'
-                ? 'text-indigo-700'
+                ? 'text-[#1D4ED8]'
                 : 'text-emerald-700'
             }`}
           >
             {role === 'admin'
               ? 'Administrator Console'
               : role === 'teacher'
-              ? 'Teacher Portal (UMS Verified)'
-              : 'Student Portal (UMS Verified)'}
+              ? 'Teacher Portal · UMS Verified'
+              : 'Student Portal · UMS Verified'}
           </p>
         </div>
       )}

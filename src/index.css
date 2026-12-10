@@ -2,15 +2,21 @@
 
 @layer base {
   :root {
-    --color-primary: #4F46E5;
-    --color-bg: #F8FAFC;
-    --color-text: #1E293B;
+    --color-primary: #1D4ED8;
+    --color-primary-hover: #1E40AF;
+    --color-primary-soft: #EFF6FF;
+    --color-navy: #0B1F3A;
+    --color-bg: #F4F7FA;
+    --color-surface: #FFFFFF;
+    --color-border: #E2E8F0;
+    --color-text: #0F172A;
+    --color-text-muted: #475569;
   }
 
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #F8FAFC;
-    color: #1E293B;
+    background-color: #F4F7FA;
+    color: #0F172A;
   }
 
   code, pre, .font-mono {
@@ -42,8 +48,25 @@
 
   button:disabled,
   select:disabled,
-  input:disabled {
+  input:disabled,
+  textarea:disabled {
     cursor: not-allowed;
+  }
+
+  select:disabled,
+  input:disabled,
+  textarea:disabled {
+    background-color: #F1F5F9 !important;
+    border-color: #E2E8F0 !important;
+    color: #94A3B8 !important;
+  }
+
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible {
+    outline: 2px solid rgba(29, 78, 216, 0.35);
+    outline-offset: 1px;
   }
 
   tbody tr {
@@ -58,11 +81,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(79, 70, 229, 0.22);
+    background: rgba(15, 23, 42, 0.16);
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(79, 70, 229, 0.38);
+    background: rgba(29, 78, 216, 0.35);
   }
 }
 

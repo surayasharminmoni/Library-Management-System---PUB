@@ -1,10 +1,58 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Printer, RotateCcw, Search, Users } from 'lucide-react';
+import { CheckCircle2, Download, Lock, Printer, RotateCcw, Search, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
 import type { BatchStudentReportRow } from '../types/library';
 import { downloadCSV } from '../utils/libraryHelpers';
 import { EmptyState } from '../components/EmptyState';
+
+function FilterStepHeader({
+  step,
+  label,
+  unlocked,
+  completed,
+  lockedHint,
+  htmlFor,
+}: {
+  step: number;
+  label: string;
+  unlocked: boolean;
+  completed: boolean;
+  lockedHint?: string;
+  htmlFor: string;
+}) {
+  return (
+    <div className="mb-1.5 flex items-center justify-between gap-2">
+      <label
+        htmlFor={htmlFor}
+        className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+          unlocked ? 'text-slate-800' : 'text-slate-400'
+        }`}
+      >
+        <span
+          className={`inline-flex h-4.5 w-4.5 items-center justify-center rounded font-mono text-[10px] font-bold tabular-nums ${
+            completed
+              ? 'bg-emerald-600 text-white'
+              : unlocked
+              ? 'bg-[#1D4ED8] text-white'
+              : 'bg-slate-200 text-slate-500'
+          }`}
+        >
+          {step}
+        </span>
+        <span>{label}</span>
+      </label>
+      {!unlocked && lockedHint ? (
+        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+          <Lock className="h-3 w-3" />
+          <span className="truncate">{lockedHint}</span>
+        </span>
+      ) : completed ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+      ) : null}
+    </div>
+  );
+}
 
 export function BatchStudentReportPage() {
   const { taxonomy, apiFetch } = useAuth();
@@ -14,36 +62,35 @@ export function BatchStudentReportPage() {
   const [departmentId, setDepartmentId] = useState('');
   const [programId, setProgramId] = useState('');
   const [batchId, setBatchId] = useState('');
-  const [section, setSection] = useState('all');
-  const [status, setStatus] = useState('all');
+  const [section, setSection] = useState('');
+  const [status, setStatus] = useState('');
 
   const [rows, setRows] = useState<BatchStudentReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Strict cascading options (each level depends on parent selection)
   const filteredDepartments = useMemo(() => {
-    if (!taxonomy) return [];
-    if (!facultyId) return taxonomy.departments;
+    if (!taxonomy || !facultyId) return [];
     return taxonomy.departments.filter((d) => String(d.faculty_id) === facultyId);
   }, [taxonomy, facultyId]);
 
   const filteredPrograms = useMemo(() => {
-    if (!taxonomy) return [];
-    if (!departmentId) {
-      const deptIds = new Set(filteredDepartments.map((d) => d.id));
-      return taxonomy.programs.filter((p) => deptIds.has(p.department_id));
-    }
+    if (!taxonomy || !departmentId) return [];
     return taxonomy.programs.filter((p) => String(p.department_id) === departmentId);
-  }, [taxonomy, departmentId, filteredDepartments]);
+  }, [taxonomy, departmentId]);
 
   const filteredBatches = useMemo(() => {
-    if (!taxonomy) return [];
-    if (!programId) {
-      const progIds = new Set(filteredPrograms.map((p) => p.id));
-      return taxonomy.batches.filter((b) => progIds.has(b.program_id));
-    }
+    if (!taxonomy || !programId) return [];
     return taxonomy.batches.filter((b) => String(b.program_id) === programId);
-  }, [taxonomy, programId, filteredPrograms]);
+  }, [taxonomy, programId]);
+
+  // Sequential unlock states
+  const deptUnlocked = facultyId !== '';
+  const programUnlocked = deptUnlocked && departmentId !== '';
+  const batchUnlocked = programUnlocked && programId !== '';
+  const sectionUnlocked = batchUnlocked && batchId !== '';
+  const statusUnlocked = sectionUnlocked && section !== '';
 
   const runReportQuery = useCallback(
     async (overrides?: {
@@ -86,7 +133,14 @@ export function BatchStudentReportPage() {
   );
 
   useEffect(() => {
-    void runReportQuery();
+    void runReportQuery({
+      facultyId: '',
+      departmentId: '',
+      programId: '',
+      batchId: '',
+      section: '',
+      status: '',
+    });
   }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -99,15 +153,15 @@ export function BatchStudentReportPage() {
     setDepartmentId('');
     setProgramId('');
     setBatchId('');
-    setSection('all');
-    setStatus('all');
+    setSection('');
+    setStatus('');
     void runReportQuery({
       facultyId: '',
       departmentId: '',
       programId: '',
       batchId: '',
-      section: 'all',
-      status: 'all',
+      section: '',
+      status: '',
     });
   };
 
@@ -151,52 +205,65 @@ export function BatchStudentReportPage() {
   const selectedBatchName =
     taxonomy?.batches.find((b) => String(b.id) === batchId)?.batch_name || 'All Batches';
 
+  const completedSteps = [
+    facultyId !== '',
+    departmentId !== '',
+    programId !== '',
+    batchId !== '',
+    section !== '',
+    status !== '',
+  ].filter(Boolean).length;
+
   return (
     <div className="space-y-5">
-      {/* UMS Report Filter Header */}
+      {/* UMS Report Sequential Filter Header */}
       <form
         onSubmit={handleSearchSubmit}
-        className="no-print space-y-4 rounded-[12px] border border-[#1E293B]/10 bg-white p-5"
+        className="no-print space-y-4 rounded-[12px] border border-slate-200 bg-white p-5"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-xs font-medium text-[#4F46E5]">
+            <p className="text-xs font-semibold text-[#1D4ED8]">
               UMS Reference Report · Pundra University of Science &amp; Technology
             </p>
-            <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[#1E293B]">
+            <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
               Batch Wise Student Report
             </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Select filters in order (Faculty → Department → Program → Batch → Section → Status). Each option unlocks after the previous one is selected.
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#1E293B]/15 bg-white px-3.5 py-2 text-xs font-medium text-[#1E293B] hover:bg-[#F8FAFC] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
             >
-              <Download className="h-3.5 w-3.5 text-[#4F46E5]" />
+              <Download className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>Export CSV</span>
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#1E293B]/15 bg-white px-3.5 py-2 text-xs font-medium text-[#1E293B] hover:bg-[#F8FAFC] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap"
             >
-              <Printer className="h-3.5 w-3.5 text-[#4F46E5]" />
+              <Printer className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>Print Report</span>
             </button>
           </div>
         </div>
 
-        {/* 6 UMS Filters + Search Button */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {/* 6 UMS Sequential Filters */}
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <label
+            <FilterStepHeader
+              step={1}
+              label="Faculty"
               htmlFor="ums-filter-faculty"
-              className="block text-xs font-medium text-[#1E293B]"
-            >
-              Faculty
-            </label>
+              unlocked={true}
+              completed={facultyId !== ''}
+            />
             <select
               id="ums-filter-faculty"
               value={facultyId}
@@ -205,10 +272,12 @@ export function BatchStudentReportPage() {
                 setDepartmentId('');
                 setProgramId('');
                 setBatchId('');
+                setSection('');
+                setStatus('');
               }}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">All Faculties</option>
+              <option value="">Select Faculty</option>
               {taxonomy?.faculties.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
@@ -218,23 +287,30 @@ export function BatchStudentReportPage() {
           </div>
 
           <div>
-            <label
+            <FilterStepHeader
+              step={2}
+              label="Department"
               htmlFor="ums-filter-department"
-              className="block text-xs font-medium text-[#1E293B]"
-            >
-              Department
-            </label>
+              unlocked={deptUnlocked}
+              completed={departmentId !== ''}
+              lockedHint="Select Faculty first"
+            />
             <select
               id="ums-filter-department"
+              disabled={!deptUnlocked}
               value={departmentId}
               onChange={(e) => {
                 setDepartmentId(e.target.value);
                 setProgramId('');
                 setBatchId('');
+                setSection('');
+                setStatus('');
               }}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">All Departments</option>
+              <option value="">
+                {deptUnlocked ? 'Select Department' : 'Select Faculty first'}
+              </option>
               {filteredDepartments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
@@ -244,22 +320,29 @@ export function BatchStudentReportPage() {
           </div>
 
           <div>
-            <label
+            <FilterStepHeader
+              step={3}
+              label="Program"
               htmlFor="ums-filter-program"
-              className="block text-xs font-medium text-[#1E293B]"
-            >
-              Program
-            </label>
+              unlocked={programUnlocked}
+              completed={programId !== ''}
+              lockedHint="Select Department first"
+            />
             <select
               id="ums-filter-program"
+              disabled={!programUnlocked}
               value={programId}
               onChange={(e) => {
                 setProgramId(e.target.value);
                 setBatchId('');
+                setSection('');
+                setStatus('');
               }}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">All Programs</option>
+              <option value="">
+                {programUnlocked ? 'Select Program' : 'Select Department first'}
+              </option>
               {filteredPrograms.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -269,19 +352,28 @@ export function BatchStudentReportPage() {
           </div>
 
           <div>
-            <label
+            <FilterStepHeader
+              step={4}
+              label="Batch"
               htmlFor="ums-filter-batch"
-              className="block text-xs font-medium text-[#1E293B]"
-            >
-              Batch
-            </label>
+              unlocked={batchUnlocked}
+              completed={batchId !== ''}
+              lockedHint="Select Program first"
+            />
             <select
               id="ums-filter-batch"
+              disabled={!batchUnlocked}
               value={batchId}
-              onChange={(e) => setBatchId(e.target.value)}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              onChange={(e) => {
+                setBatchId(e.target.value);
+                setSection('');
+                setStatus('');
+              }}
+              className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">All Batches</option>
+              <option value="">
+                {batchUnlocked ? 'Select Batch' : 'Select Program first'}
+              </option>
               {filteredBatches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.batch_name} ({b.intake_session})
@@ -291,18 +383,27 @@ export function BatchStudentReportPage() {
           </div>
 
           <div>
-            <label
+            <FilterStepHeader
+              step={5}
+              label="Section"
               htmlFor="ums-filter-section"
-              className="block text-xs font-medium text-[#1E293B]"
-            >
-              Section
-            </label>
+              unlocked={sectionUnlocked}
+              completed={section !== ''}
+              lockedHint="Select Batch first"
+            />
             <select
               id="ums-filter-section"
+              disabled={!sectionUnlocked}
               value={section}
-              onChange={(e) => setSection(e.target.value)}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              onChange={(e) => {
+                setSection(e.target.value);
+                setStatus('');
+              }}
+              className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
+              <option value="">
+                {sectionUnlocked ? 'Select Section' : 'Select Batch first'}
+              </option>
               <option value="all">All Sections</option>
               {(taxonomy?.sections || ['A', 'B']).map((sec) => (
                 <option key={sec} value={sec}>
@@ -313,18 +414,24 @@ export function BatchStudentReportPage() {
           </div>
 
           <div>
-            <label
+            <FilterStepHeader
+              step={6}
+              label="Status"
               htmlFor="ums-filter-status"
-              className="block text-xs font-medium text-[#1E293B]"
-            >
-              Status
-            </label>
+              unlocked={statusUnlocked}
+              completed={status !== ''}
+              lockedHint="Select Section first"
+            />
             <select
               id="ums-filter-status"
+              disabled={!statusUnlocked}
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
+              <option value="">
+                {statusUnlocked ? 'Select Status' : 'Select Section first'}
+              </option>
               <option value="all">All Statuses</option>
               {(taxonomy?.statuses || ['Active', 'Inactive', 'Graduated', 'Suspended']).map(
                 (st) => (
@@ -337,24 +444,25 @@ export function BatchStudentReportPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1E293B]/10 pt-3">
-          <p className="text-xs text-[#1E293B]/65">
-            Active Filter: {selectedFacultyName} · {selectedDeptName} · {selectedProgramName} ·{' '}
-            {selectedBatchName} · Section {section === 'all' ? 'All' : section} · Status{' '}
-            {status === 'all' ? 'All' : status}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3.5">
+          <p className="text-xs text-slate-600 tabular-nums">
+            <span className="font-semibold text-slate-900">{completedSteps} / 6</span> steps selected
+            {' · '}
+            {selectedFacultyName} / {selectedDeptName} / {selectedProgramName} / {selectedBatchName}
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#1E293B]/15 bg-white px-3.5 py-2 text-xs font-medium text-[#1E293B] hover:bg-[#F8FAFC] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Reset</span>
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-5 py-2 text-xs font-semibold text-white hover:bg-[#4338CA] whitespace-nowrap"
+              disabled={!facultyId}
+              className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap"
             >
               <Search className="h-3.5 w-3.5" />
               <span>Search</span>
@@ -370,23 +478,23 @@ export function BatchStudentReportPage() {
       )}
 
       {/* Report Summary & Exact 5-Column Result Table */}
-      <div className="overflow-hidden rounded-[12px] border border-[#1E293B]/10 bg-white">
-        <div className="flex flex-col gap-1 border-b border-[#1E293B]/10 bg-[#F8FAFC] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
+        <div className="flex flex-col gap-1 border-b border-slate-200 bg-slate-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-sm font-bold text-[#1E293B]">
+            <h3 className="text-sm font-bold text-slate-900">
               Pundra University of Science &amp; Technology — Batch Wise Student Report
             </h3>
-            <p className="text-xs text-[#1E293B]/60">
+            <p className="text-xs text-slate-600">
               {selectedFacultyName} / {selectedDeptName} / {selectedProgramName} ({selectedBatchName})
             </p>
           </div>
-          <p className="font-mono text-xs font-semibold tabular-nums text-[#4F46E5]">
+          <p className="font-mono text-xs font-semibold tabular-nums text-[#1D4ED8]">
             Total Students: {rows.length}
           </p>
         </div>
 
         {loading ? (
-          <div className="p-8 text-center text-xs text-[#1E293B]/60">
+          <div className="p-8 text-center text-xs text-slate-500">
             Generating Batch Wise Student Report...
           </div>
         ) : rows.length === 0 ? (
@@ -403,7 +511,7 @@ export function BatchStudentReportPage() {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#1E293B]/10 bg-white text-xs font-semibold text-[#1E293B]/75">
+                <tr className="border-b border-slate-200 bg-white text-xs font-semibold text-slate-600">
                   <th className="px-5 py-3.5">Student ID</th>
                   <th className="px-4 py-3.5">Student Name</th>
                   <th className="px-4 py-3.5">Phone Number</th>
@@ -411,36 +519,36 @@ export function BatchStudentReportPage() {
                   <th className="px-5 py-3.5">Father&apos;s Phone</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1E293B]/10">
+              <tbody className="divide-y divide-slate-200">
                 {rows.map((student) => (
-                  <tr key={student.student_id} className="hover:bg-[#F8FAFC]/80">
-                    <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#4F46E5] whitespace-nowrap">
+                  <tr key={student.student_id} className="hover:bg-slate-50">
+                    <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#1D4ED8] whitespace-nowrap">
                       {student.student_id}
                     </td>
                     <td className="px-4 py-3">
-                      <p className="text-sm font-medium text-[#1E293B]">{student.full_name}</p>
-                      <p className="text-[11px] text-[#1E293B]/55">
+                      <p className="text-sm font-semibold text-slate-900">{student.full_name}</p>
+                      <p className="text-[11px] text-slate-500">
                         {student.program_code} · {student.batch_name} · Sec {student.section} ·{' '}
                         <span
                           className={
                             student.status === 'Active'
-                              ? 'font-medium text-emerald-700'
+                              ? 'font-semibold text-emerald-700'
                               : student.status === 'Graduated'
-                              ? 'font-medium text-sky-700'
-                              : 'font-medium text-amber-700'
+                              ? 'font-semibold text-[#1D4ED8]'
+                              : 'font-semibold text-amber-700'
                           }
                         >
                           {student.status}
                         </span>
                       </p>
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-[#1E293B] whitespace-nowrap">
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-800 whitespace-nowrap">
                       {student.phone}
                     </td>
-                    <td className="px-4 py-3 text-xs font-medium text-[#1E293B]">
+                    <td className="px-4 py-3 text-xs font-medium text-slate-800">
                       {student.father_name}
                     </td>
-                    <td className="px-5 py-3 font-mono text-xs tabular-nums text-[#1E293B] whitespace-nowrap">
+                    <td className="px-5 py-3 font-mono text-xs tabular-nums text-slate-800 whitespace-nowrap">
                       {student.father_phone}
                     </td>
                   </tr>

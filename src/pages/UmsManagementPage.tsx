@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   GraduationCap,
+  Lock,
   Plus,
   ShieldCheck,
   UserCheck,
@@ -21,6 +22,51 @@ import { Modal } from '../components/Modal';
 
 type UmsTab = 'accounts' | 'students' | 'teachers' | 'structure';
 
+function ModalStepLabel({
+  step,
+  label,
+  unlocked,
+  completed,
+  lockedHint,
+}: {
+  step: number;
+  label: string;
+  unlocked: boolean;
+  completed: boolean;
+  lockedHint?: string;
+}) {
+  return (
+    <div className="mb-1 flex items-center justify-between gap-1.5">
+      <span
+        className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+          unlocked ? 'text-slate-800' : 'text-slate-400'
+        }`}
+      >
+        <span
+          className={`inline-flex h-4.5 w-4.5 items-center justify-center rounded font-mono text-[10px] font-bold tabular-nums ${
+            completed
+              ? 'bg-emerald-600 text-white'
+              : unlocked
+              ? 'bg-[#1D4ED8] text-white'
+              : 'bg-slate-200 text-slate-500'
+          }`}
+        >
+          {step}
+        </span>
+        <span>{label}</span>
+      </span>
+      {!unlocked && lockedHint ? (
+        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+          <Lock className="h-3 w-3" />
+          <span className="truncate">{lockedHint}</span>
+        </span>
+      ) : completed ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+      ) : null}
+    </div>
+  );
+}
+
 export function UmsManagementPage() {
   const { taxonomy, apiFetch, refreshTaxonomy } = useAuth();
   const { showToast } = useLibrary();
@@ -32,7 +78,7 @@ export function UmsManagementPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Add Student Modal
+  // Add Student Modal (strict cascading: Faculty -> Department -> Program -> Batch -> Section -> Status)
   const [addStudentOpen, setAddStudentOpen] = useState(false);
   const [stId, setStId] = useState('');
   const [stName, setStName] = useState('');
@@ -40,23 +86,24 @@ export function UmsManagementPage() {
   const [stFatherName, setStFatherName] = useState('');
   const [stFatherPhone, setStFatherPhone] = useState('');
   const [stEmail, setStEmail] = useState('');
+  const [stFacultyId, setStFacultyId] = useState('');
+  const [stDeptId, setStDeptId] = useState('');
   const [stProgramId, setStProgramId] = useState('');
   const [stBatchId, setStBatchId] = useState('');
-  const [stSection, setStSection] = useState('A');
-  const [stStatus, setStStatus] = useState<'Active' | 'Inactive' | 'Graduated' | 'Suspended'>(
-    'Active'
-  );
+  const [stSection, setStSection] = useState('');
+  const [stStatus, setStStatus] = useState<'' | 'Active' | 'Inactive' | 'Graduated' | 'Suspended'>('');
   const [modalError, setModalError] = useState('');
 
-  // Add Teacher Modal
+  // Add Teacher Modal (strict cascading: Faculty -> Department -> Designation -> Status)
   const [addTeacherOpen, setAddTeacherOpen] = useState(false);
   const [tcId, setTcId] = useState('');
   const [tcName, setTcName] = useState('');
+  const [tcFacultyId, setTcFacultyId] = useState('');
   const [tcDeptId, setTcDeptId] = useState('');
-  const [tcDesignation, setTcDesignation] = useState('Lecturer');
+  const [tcDesignation, setTcDesignation] = useState('');
   const [tcEmail, setTcEmail] = useState('');
   const [tcPhone, setTcPhone] = useState('');
-  const [tcStatus, setTcStatus] = useState<'Active' | 'On Leave' | 'Inactive'>('Active');
+  const [tcStatus, setTcStatus] = useState<'' | 'Active' | 'On Leave' | 'Inactive'>('');
 
   const loadDirectory = useCallback(async () => {
     setLoading(true);
@@ -81,10 +128,27 @@ export function UmsManagementPage() {
     void loadDirectory();
   }, [loadDirectory]);
 
-  const studentBatches = useMemo(() => {
+  // Strict cascading lists for Add Student
+  const stDepartments = useMemo(() => {
+    if (!taxonomy || !stFacultyId) return [];
+    return taxonomy.departments.filter((d) => String(d.faculty_id) === stFacultyId);
+  }, [taxonomy, stFacultyId]);
+
+  const stPrograms = useMemo(() => {
+    if (!taxonomy || !stDeptId) return [];
+    return taxonomy.programs.filter((p) => String(p.department_id) === stDeptId);
+  }, [taxonomy, stDeptId]);
+
+  const stBatches = useMemo(() => {
     if (!taxonomy || !stProgramId) return [];
     return taxonomy.batches.filter((b) => String(b.program_id) === stProgramId);
   }, [taxonomy, stProgramId]);
+
+  // Strict cascading list for Add Teacher
+  const tcDepartments = useMemo(() => {
+    if (!taxonomy || !tcFacultyId) return [];
+    return taxonomy.departments.filter((d) => String(d.faculty_id) === tcFacultyId);
+  }, [taxonomy, tcFacultyId]);
 
   const handleUpdateVerification = async (userId: number, verificationStatus: VerificationStatus) => {
     try {
@@ -107,14 +171,12 @@ export function UmsManagementPage() {
     setStFatherName('');
     setStFatherPhone('');
     setStEmail('');
-    const firstProg = taxonomy?.programs[0];
-    const firstBatch = firstProg
-      ? taxonomy?.batches.find((b) => b.program_id === firstProg.id)
-      : undefined;
-    setStProgramId(firstProg ? String(firstProg.id) : '');
-    setStBatchId(firstBatch ? String(firstBatch.id) : '');
-    setStSection('A');
-    setStStatus('Active');
+    setStFacultyId('');
+    setStDeptId('');
+    setStProgramId('');
+    setStBatchId('');
+    setStSection('');
+    setStStatus('');
     setAddStudentOpen(true);
   };
 
@@ -122,16 +184,18 @@ export function UmsManagementPage() {
     setModalError('');
     setTcId('');
     setTcName('');
-    setTcDeptId(taxonomy?.departments[0] ? String(taxonomy.departments[0].id) : '');
-    setTcDesignation('Lecturer');
+    setTcFacultyId('');
+    setTcDeptId('');
+    setTcDesignation('');
     setTcEmail('');
     setTcPhone('');
-    setTcStatus('Active');
+    setTcStatus('');
     setAddTeacherOpen(true);
   };
 
   const handleCreateStudent = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!stProgramId || !stBatchId || !stSection || !stStatus) return;
     setModalError('');
     try {
       const res = await apiFetch<{ message: string }>('/api/ums/students', {
@@ -159,6 +223,7 @@ export function UmsManagementPage() {
 
   const handleCreateTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!tcDeptId || !tcDesignation || !tcStatus) return;
     setModalError('');
     try {
       const res = await apiFetch<{ message: string }>('/api/ums/teachers', {
@@ -185,16 +250,16 @@ export function UmsManagementPage() {
 
   return (
     <div className="space-y-5">
-      {/* Header & Tabs */}
-      <div className="flex flex-col gap-4 rounded-[12px] border border-[#1E293B]/10 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+      {/* Header & Actions */}
+      <div className="flex flex-col gap-4 rounded-[12px] border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-medium text-[#4F46E5]">
+          <p className="text-xs font-semibold text-[#1D4ED8]">
             Relational SQL Database · Primary &amp; Foreign Key Managed
           </p>
-          <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[#1E293B]">
+          <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
             UMS Directory &amp; Account Verification
           </h2>
-          <p className="mt-0.5 text-xs text-[#1E293B]/60">
+          <p className="mt-0.5 text-xs text-slate-500">
             Approve Pending accounts, inspect Faculty / Department / Program / Batch structure, and maintain official UMS student and teacher records.
           </p>
         </div>
@@ -203,7 +268,7 @@ export function UmsManagementPage() {
           <button
             type="button"
             onClick={openAddStudent}
-            className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#4338CA] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Add UMS Student</span>
@@ -211,16 +276,16 @@ export function UmsManagementPage() {
           <button
             type="button"
             onClick={openAddTeacher}
-            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#1E293B]/15 bg-white px-3.5 py-2 text-xs font-medium text-[#1E293B] hover:bg-[#F8FAFC] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
-            <Plus className="h-3.5 w-3.5 text-[#4F46E5]" />
+            <Plus className="h-3.5 w-3.5 text-[#1D4ED8]" />
             <span>Add UMS Teacher</span>
           </button>
         </div>
       </div>
 
       {/* Tab Bar */}
-      <div className="flex flex-wrap items-center gap-1 rounded-[10px] border border-[#1E293B]/10 bg-white p-1 w-fit">
+      <div className="flex flex-wrap items-center gap-1 rounded-[10px] border border-slate-200 bg-white p-1 w-fit">
         {(
           [
             { id: 'accounts', label: `Account Verification (${users.length})` },
@@ -235,8 +300,8 @@ export function UmsManagementPage() {
             onClick={() => setActiveTab(tab.id)}
             className={`rounded-[8px] px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
               activeTab === tab.id
-                ? 'bg-[#4F46E5] text-white'
-                : 'text-[#1E293B]/70 hover:bg-[#F8FAFC] hover:text-[#1E293B]'
+                ? 'bg-[#1D4ED8] text-white'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             {tab.label}
@@ -251,26 +316,26 @@ export function UmsManagementPage() {
       )}
 
       {loading ? (
-        <div className="rounded-[12px] border border-[#1E293B]/10 bg-white p-8 text-center text-xs text-[#1E293B]/60">
+        <div className="rounded-[12px] border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
           Loading UMS relational tables...
         </div>
       ) : (
         <>
           {/* TAB 1: Registered Users & Verification Approval */}
           {activeTab === 'accounts' && (
-            <div className="overflow-hidden rounded-[12px] border border-[#1E293B]/10 bg-white">
-              <div className="flex items-center justify-between border-b border-[#1E293B]/10 bg-[#F8FAFC] px-5 py-3.5">
-                <span className="text-xs font-semibold text-[#1E293B]">
+            <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+                <span className="text-xs font-semibold text-slate-900">
                   Registered Portal Accounts
                 </span>
-                <span className="text-xs font-medium text-amber-700 tabular-nums">
+                <span className="text-xs font-semibold text-amber-700 tabular-nums">
                   {pendingCount} pending approval
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-[#1E293B]/10 bg-white text-xs font-semibold text-[#1E293B]/70">
+                    <tr className="border-b border-slate-200 bg-white text-xs font-semibold text-slate-600">
                       <th className="px-5 py-3">University ID</th>
                       <th className="px-4 py-3">Name &amp; Email</th>
                       <th className="px-4 py-3">Role</th>
@@ -279,20 +344,20 @@ export function UmsManagementPage() {
                       <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#1E293B]/10">
+                  <tbody className="divide-y divide-slate-200">
                     {users.map((u) => (
-                      <tr key={u.id} className="hover:bg-[#F8FAFC]/80">
-                        <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#1E293B] whitespace-nowrap">
+                      <tr key={u.id} className="hover:bg-slate-50">
+                        <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-slate-900 whitespace-nowrap">
                           {u.university_id}
                         </td>
                         <td className="px-4 py-3">
-                          <p className="text-xs font-semibold text-[#1E293B]">{u.full_name}</p>
-                          <p className="text-[11px] text-[#1E293B]/60">{u.email}</p>
+                          <p className="text-xs font-semibold text-slate-900">{u.full_name}</p>
+                          <p className="text-[11px] text-slate-500">{u.email}</p>
                         </td>
-                        <td className="px-4 py-3 text-xs font-medium capitalize text-[#1E293B]">
+                        <td className="px-4 py-3 text-xs font-medium capitalize text-slate-800">
                           {u.role}
                         </td>
-                        <td className="px-4 py-3 text-xs text-[#1E293B]/70">
+                        <td className="px-4 py-3 text-xs text-slate-600">
                           {u.department_name || 'Central Library'}
                           {u.batch_name ? ` · ${u.batch_name}` : ''}
                         </td>
@@ -316,7 +381,7 @@ export function UmsManagementPage() {
                         </td>
                         <td className="px-5 py-3 text-right whitespace-nowrap">
                           {u.role === 'admin' ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-[#1E293B]/50">
+                            <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                               <ShieldCheck className="h-3.5 w-3.5" />
                               System Admin
                             </span>
@@ -326,7 +391,7 @@ export function UmsManagementPage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleUpdateVerification(u.id, 'Verified')}
-                                  className="rounded-[8px] bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+                                  className="rounded-[7px] bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
                                 >
                                   Verify
                                 </button>
@@ -335,7 +400,7 @@ export function UmsManagementPage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleUpdateVerification(u.id, 'Pending')}
-                                  className="rounded-[8px] border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                                  className="rounded-[7px] border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
                                 >
                                   Set Pending
                                 </button>
@@ -344,7 +409,7 @@ export function UmsManagementPage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleUpdateVerification(u.id, 'Rejected')}
-                                  className="rounded-[8px] border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                                  className="rounded-[7px] border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
                                 >
                                   Reject
                                 </button>
@@ -362,11 +427,11 @@ export function UmsManagementPage() {
 
           {/* TAB 2: UMS Students */}
           {activeTab === 'students' && (
-            <div className="overflow-hidden rounded-[12px] border border-[#1E293B]/10 bg-white">
+            <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-[#1E293B]/10 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B]/70">
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                       <th className="px-5 py-3">Student ID</th>
                       <th className="px-4 py-3">Student Name</th>
                       <th className="px-4 py-3">Phone</th>
@@ -375,26 +440,26 @@ export function UmsManagementPage() {
                       <th className="px-5 py-3">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#1E293B]/10">
+                  <tbody className="divide-y divide-slate-200">
                     {students.map((s) => (
-                      <tr key={s.student_id} className="hover:bg-[#F8FAFC]/80">
-                        <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#4F46E5] whitespace-nowrap">
+                      <tr key={s.student_id} className="hover:bg-slate-50">
+                        <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#1D4ED8] whitespace-nowrap">
                           {s.student_id}
                         </td>
                         <td className="px-4 py-3">
-                          <p className="text-xs font-semibold text-[#1E293B]">{s.full_name}</p>
-                          <p className="text-[11px] text-[#1E293B]/60">{s.email}</p>
+                          <p className="text-xs font-semibold text-slate-900">{s.full_name}</p>
+                          <p className="text-[11px] text-slate-500">{s.email}</p>
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-[#1E293B] whitespace-nowrap">
+                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-800 whitespace-nowrap">
                           {s.phone}
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          <p className="font-medium text-[#1E293B]">{s.father_name}</p>
-                          <p className="font-mono text-[11px] tabular-nums text-[#1E293B]/60">
+                          <p className="font-medium text-slate-900">{s.father_name}</p>
+                          <p className="font-mono text-[11px] tabular-nums text-slate-500">
                             {s.father_phone}
                           </p>
                         </td>
-                        <td className="px-4 py-3 text-xs text-[#1E293B]/75">
+                        <td className="px-4 py-3 text-xs text-slate-700">
                           {s.program_name} · {s.batch_name} · Sec {s.section}
                         </td>
                         <td className="px-5 py-3 text-xs font-semibold">
@@ -403,7 +468,7 @@ export function UmsManagementPage() {
                               s.status === 'Active'
                                 ? 'text-emerald-700'
                                 : s.status === 'Graduated'
-                                ? 'text-sky-700'
+                                ? 'text-[#1D4ED8]'
                                 : 'text-amber-700'
                             }
                           >
@@ -420,11 +485,11 @@ export function UmsManagementPage() {
 
           {/* TAB 3: UMS Teachers */}
           {activeTab === 'teachers' && (
-            <div className="overflow-hidden rounded-[12px] border border-[#1E293B]/10 bg-white">
+            <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-[#1E293B]/10 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B]/70">
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                       <th className="px-5 py-3">Teacher ID</th>
                       <th className="px-4 py-3">Name &amp; Designation</th>
                       <th className="px-4 py-3">Department &amp; Faculty</th>
@@ -433,22 +498,22 @@ export function UmsManagementPage() {
                       <th className="px-5 py-3">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#1E293B]/10">
+                  <tbody className="divide-y divide-slate-200">
                     {teachers.map((t) => (
-                      <tr key={t.teacher_id} className="hover:bg-[#F8FAFC]/80">
-                        <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#4F46E5] whitespace-nowrap">
+                      <tr key={t.teacher_id} className="hover:bg-slate-50">
+                        <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#1D4ED8] whitespace-nowrap">
                           {t.teacher_id}
                         </td>
                         <td className="px-4 py-3">
-                          <p className="text-xs font-semibold text-[#1E293B]">{t.full_name}</p>
-                          <p className="text-[11px] text-[#1E293B]/60">{t.designation}</p>
+                          <p className="text-xs font-semibold text-slate-900">{t.full_name}</p>
+                          <p className="text-[11px] text-slate-500">{t.designation}</p>
                         </td>
-                        <td className="px-4 py-3 text-xs text-[#1E293B]/75">
-                          <p className="font-medium text-[#1E293B]">{t.department_name}</p>
-                          <p className="text-[11px] text-[#1E293B]/55">{t.faculty_name}</p>
+                        <td className="px-4 py-3 text-xs text-slate-700">
+                          <p className="font-medium text-slate-900">{t.department_name}</p>
+                          <p className="text-[11px] text-slate-500">{t.faculty_name}</p>
                         </td>
-                        <td className="px-4 py-3 text-xs text-[#1E293B]/75">{t.email}</td>
-                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-[#1E293B] whitespace-nowrap">
+                        <td className="px-4 py-3 text-xs text-slate-700">{t.email}</td>
+                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-800 whitespace-nowrap">
                           {t.phone}
                         </td>
                         <td className="px-5 py-3 text-xs font-semibold">
@@ -476,16 +541,16 @@ export function UmsManagementPage() {
                 return (
                   <div
                     key={fac.id}
-                    className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5 space-y-4"
+                    className="rounded-[12px] border border-slate-200 bg-white p-5 space-y-4"
                   >
-                    <div className="flex items-start gap-2.5 border-b border-[#1E293B]/10 pb-3">
-                      <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" />
+                    <div className="flex items-start gap-2.5 border-b border-slate-200 pb-3">
+                      <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
                       <div>
-                        <p className="font-mono text-[11px] font-semibold text-[#4F46E5]">
+                        <p className="font-mono text-[11px] font-semibold text-[#1D4ED8]">
                           {fac.code}
                         </p>
-                        <h3 className="text-sm font-bold text-[#1E293B]">{fac.name}</h3>
-                        <p className="text-[11px] text-[#1E293B]/60">Dean: {fac.dean_name}</p>
+                        <h3 className="text-sm font-bold text-slate-900">{fac.name}</h3>
+                        <p className="text-[11px] text-slate-500">Dean: {fac.dean_name}</p>
                       </div>
                     </div>
 
@@ -494,7 +559,7 @@ export function UmsManagementPage() {
                         const progs = taxonomy.programs.filter((p) => p.department_id === dept.id);
                         return (
                           <div key={dept.id} className="space-y-1.5 text-xs">
-                            <p className="font-semibold text-[#1E293B]">
+                            <p className="font-semibold text-slate-900">
                               {dept.name} ({dept.code})
                             </p>
                             {progs.map((prog) => {
@@ -502,11 +567,11 @@ export function UmsManagementPage() {
                                 (b) => b.program_id === prog.id
                               );
                               return (
-                                <div key={prog.id} className="pl-3 text-[#1E293B]/75">
-                                  <p className="font-medium text-[#1E293B]">
+                                <div key={prog.id} className="pl-3 text-slate-600">
+                                  <p className="font-medium text-slate-800">
                                     {prog.name} · {prog.degree_level}
                                   </p>
-                                  <p className="text-[11px] text-[#1E293B]/55">
+                                  <p className="text-[11px] text-slate-500">
                                     Batches:{' '}
                                     {batches
                                       .map((b) => `${b.batch_name} (${b.intake_session})`)
@@ -527,136 +592,247 @@ export function UmsManagementPage() {
         </>
       )}
 
-      {/* Add UMS Student Modal */}
+      {/* Add UMS Student Modal (Strict Sequential Academic Fields) */}
       <Modal
         open={addStudentOpen}
         onClose={() => setAddStudentOpen(false)}
         title="Add UMS Student Record"
-        subtitle="Students added here can immediately register and verify their account with their Student ID."
+        subtitle="Select Faculty → Department → Program → Batch → Section → Status sequentially."
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={(e) => void handleCreateStudent(e)} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Student ID</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Student ID</label>
               <input
                 type="text"
                 required
                 value={stId}
                 onChange={(e) => setStId(e.target.value)}
                 placeholder="e.g., 0322410205101099"
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Full Name</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Full Name</label>
               <input
                 type="text"
                 required
                 value={stName}
                 onChange={(e) => setStName(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Phone Number</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Phone Number</label>
               <input
                 type="text"
                 required
                 value={stPhone}
                 onChange={(e) => setStPhone(e.target.value)}
                 placeholder="017XX-XXXXXX"
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Email</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Email</label>
               <input
                 type="email"
                 required
                 value={stEmail}
                 onChange={(e) => setStEmail(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Father&apos;s Name</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Father&apos;s Name</label>
               <input
                 type="text"
                 required
                 value={stFatherName}
                 onChange={(e) => setStFatherName(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Father&apos;s Phone</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Father&apos;s Phone</label>
               <input
                 type="text"
                 required
                 value={stFatherPhone}
                 onChange={(e) => setStFatherPhone(e.target.value)}
                 placeholder="017XX-XXXXXX"
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Program</label>
+              <ModalStepLabel
+                step={1}
+                label="Faculty"
+                unlocked={true}
+                completed={stFacultyId !== ''}
+              />
               <select
                 required
+                value={stFacultyId}
+                onChange={(e) => {
+                  setStFacultyId(e.target.value);
+                  setStDeptId('');
+                  setStProgramId('');
+                  setStBatchId('');
+                  setStSection('');
+                  setStStatus('');
+                }}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="">Select Faculty</option>
+                {taxonomy?.faculties.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <ModalStepLabel
+                step={2}
+                label="Department"
+                unlocked={stFacultyId !== ''}
+                completed={stDeptId !== ''}
+                lockedHint="Select Faculty first"
+              />
+              <select
+                required
+                disabled={!stFacultyId}
+                value={stDeptId}
+                onChange={(e) => {
+                  setStDeptId(e.target.value);
+                  setStProgramId('');
+                  setStBatchId('');
+                  setStSection('');
+                  setStStatus('');
+                }}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="">
+                  {stFacultyId ? 'Select Department' : 'Select Faculty first'}
+                </option>
+                {stDepartments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <ModalStepLabel
+                step={3}
+                label="Program"
+                unlocked={stDeptId !== ''}
+                completed={stProgramId !== ''}
+                lockedHint="Select Dept. first"
+              />
+              <select
+                required
+                disabled={!stDeptId}
                 value={stProgramId}
                 onChange={(e) => {
-                  const nextProg = e.target.value;
-                  setStProgramId(nextProg);
-                  const firstBatch = taxonomy?.batches.find(
-                    (b) => String(b.program_id) === nextProg
-                  );
-                  setStBatchId(firstBatch ? String(firstBatch.id) : '');
+                  setStProgramId(e.target.value);
+                  setStBatchId('');
+                  setStSection('');
+                  setStStatus('');
                 }}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                {taxonomy?.programs.map((p) => (
+                <option value="">
+                  {stDeptId ? 'Select Program' : 'Select Department first'}
+                </option>
+                {stPrograms.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
                 ))}
               </select>
             </div>
+
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Batch</label>
+              <ModalStepLabel
+                step={4}
+                label="Batch"
+                unlocked={stProgramId !== ''}
+                completed={stBatchId !== ''}
+                lockedHint="Select Program first"
+              />
               <select
                 required
+                disabled={!stProgramId}
                 value={stBatchId}
-                onChange={(e) => setStBatchId(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                onChange={(e) => {
+                  setStBatchId(e.target.value);
+                  setStSection('');
+                  setStStatus('');
+                }}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                {studentBatches.map((b) => (
+                <option value="">
+                  {stProgramId ? 'Select Batch' : 'Select Program first'}
+                </option>
+                {stBatches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.batch_name} ({b.intake_session})
                   </option>
                 ))}
               </select>
             </div>
+
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Section</label>
-              <input
-                type="text"
-                required
-                maxLength={5}
-                value={stSection}
-                onChange={(e) => setStSection(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm uppercase text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              <ModalStepLabel
+                step={5}
+                label="Section"
+                unlocked={stBatchId !== ''}
+                completed={stSection !== ''}
+                lockedHint="Select Batch first"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Status</label>
               <select
+                required
+                disabled={!stBatchId}
+                value={stSection}
+                onChange={(e) => {
+                  setStSection(e.target.value);
+                  setStStatus('');
+                }}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="">{stBatchId ? 'Select Section' : 'Select Batch first'}</option>
+                <option value="A">Section A</option>
+                <option value="B">Section B</option>
+                <option value="C">Section C</option>
+              </select>
+            </div>
+
+            <div>
+              <ModalStepLabel
+                step={6}
+                label="Status"
+                unlocked={stSection !== ''}
+                completed={stStatus !== ''}
+                lockedHint="Select Section first"
+              />
+              <select
+                required
+                disabled={!stSection}
                 value={stStatus}
                 onChange={(e) =>
-                  setStStatus(e.target.value as 'Active' | 'Inactive' | 'Graduated' | 'Suspended')
+                  setStStatus(
+                    e.target.value as '' | 'Active' | 'Inactive' | 'Graduated' | 'Suspended'
+                  )
                 }
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
+                <option value="">{stSection ? 'Select Status' : 'Select Section first'}</option>
                 <option value="Active">Active</option>
                 <option value="Inactive">Inactive</option>
                 <option value="Graduated">Graduated</option>
@@ -666,22 +842,23 @@ export function UmsManagementPage() {
           </div>
 
           {modalError && (
-            <p className="rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+            <p className="rounded-[9px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
               {modalError}
             </p>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-[#1E293B]/10 pt-4">
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
             <button
               type="button"
               onClick={() => setAddStudentOpen(false)}
-              className="rounded-[10px] border border-[#1E293B]/15 bg-white px-4 py-2 text-xs font-medium text-[#1E293B]"
+              className="rounded-[9px] border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4338CA]"
+              disabled={!stStatus}
+              className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-500"
             >
               <GraduationCap className="h-3.5 w-3.5" />
               <span>Save UMS Student</span>
@@ -690,116 +867,192 @@ export function UmsManagementPage() {
         </form>
       </Modal>
 
-      {/* Add UMS Teacher Modal */}
+      {/* Add UMS Teacher Modal (Strict Sequential Academic Fields) */}
       <Modal
         open={addTeacherOpen}
         onClose={() => setAddTeacherOpen(false)}
         title="Add UMS Teacher Record"
-        subtitle="Teachers added here can verify their Teacher ID and upload to e-Library & Digital Library."
+        subtitle="Select Faculty → Department → Designation → Status sequentially."
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={(e) => void handleCreateTeacher(e)} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Teacher ID</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Teacher ID</label>
               <input
                 type="text"
                 required
                 value={tcId}
                 onChange={(e) => setTcId(e.target.value)}
                 placeholder="e.g., PUB-T-1010"
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Full Name</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Full Name</label>
               <input
                 type="text"
                 required
                 value={tcName}
                 onChange={(e) => setTcName(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Department</label>
+              <ModalStepLabel
+                step={1}
+                label="Faculty"
+                unlocked={true}
+                completed={tcFacultyId !== ''}
+              />
               <select
                 required
-                value={tcDeptId}
-                onChange={(e) => setTcDeptId(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                value={tcFacultyId}
+                onChange={(e) => {
+                  setTcFacultyId(e.target.value);
+                  setTcDeptId('');
+                  setTcDesignation('');
+                  setTcStatus('');
+                }}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                {taxonomy?.departments.map((d) => (
+                <option value="">Select Faculty</option>
+                {taxonomy?.faculties.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <ModalStepLabel
+                step={2}
+                label="Department"
+                unlocked={tcFacultyId !== ''}
+                completed={tcDeptId !== ''}
+                lockedHint="Select Faculty first"
+              />
+              <select
+                required
+                disabled={!tcFacultyId}
+                value={tcDeptId}
+                onChange={(e) => {
+                  setTcDeptId(e.target.value);
+                  setTcDesignation('');
+                  setTcStatus('');
+                }}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="">
+                  {tcFacultyId ? 'Select Department' : 'Select Faculty first'}
+                </option>
+                {tcDepartments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
                   </option>
                 ))}
               </select>
             </div>
+
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Designation</label>
-              <input
-                type="text"
-                required
-                value={tcDesignation}
-                onChange={(e) => setTcDesignation(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+              <ModalStepLabel
+                step={3}
+                label="Designation"
+                unlocked={tcDeptId !== ''}
+                completed={tcDesignation !== ''}
+                lockedHint="Select Dept. first"
               />
+              <select
+                required
+                disabled={!tcDeptId}
+                value={tcDesignation}
+                onChange={(e) => {
+                  setTcDesignation(e.target.value);
+                  setTcStatus('');
+                }}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="">
+                  {tcDeptId ? 'Select Designation' : 'Select Department first'}
+                </option>
+                <option value="Professor & Head">Professor &amp; Head</option>
+                <option value="Professor">Professor</option>
+                <option value="Associate Professor">Associate Professor</option>
+                <option value="Assistant Professor">Assistant Professor</option>
+                <option value="Senior Lecturer">Senior Lecturer</option>
+                <option value="Lecturer">Lecturer</option>
+              </select>
             </div>
+
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Email</label>
+              <ModalStepLabel
+                step={4}
+                label="Status"
+                unlocked={tcDesignation !== ''}
+                completed={tcStatus !== ''}
+                lockedHint="Select Designation first"
+              />
+              <select
+                required
+                disabled={!tcDesignation}
+                value={tcStatus}
+                onChange={(e) =>
+                  setTcStatus(e.target.value as '' | 'Active' | 'On Leave' | 'Inactive')
+                }
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="">
+                  {tcDesignation ? 'Select Status' : 'Select Designation first'}
+                </option>
+                <option value="Active">Active</option>
+                <option value="On Leave">On Leave</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Email</label>
               <input
                 type="email"
                 required
                 value={tcEmail}
                 onChange={(e) => setTcEmail(e.target.value)}
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Phone</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-800">Phone</label>
               <input
                 type="text"
                 required
                 value={tcPhone}
                 onChange={(e) => setTcPhone(e.target.value)}
                 placeholder="017XX-XXXXXX"
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#1E293B]">Status</label>
-              <select
-                value={tcStatus}
-                onChange={(e) =>
-                  setTcStatus(e.target.value as 'Active' | 'On Leave' | 'Inactive')
-                }
-                className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
-              >
-                <option value="Active">Active</option>
-                <option value="On Leave">On Leave</option>
-                <option value="Inactive">Inactive</option>
-              </select>
             </div>
           </div>
 
           {modalError && (
-            <p className="rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+            <p className="rounded-[9px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
               {modalError}
             </p>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-[#1E293B]/10 pt-4">
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
             <button
               type="button"
               onClick={() => setAddTeacherOpen(false)}
-              className="rounded-[10px] border border-[#1E293B]/15 bg-white px-4 py-2 text-xs font-medium text-[#1E293B]"
+              className="rounded-[9px] border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4338CA]"
+              disabled={!tcStatus}
+              className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-500"
             >
               <UserCheck className="h-3.5 w-3.5" />
               <span>Save UMS Teacher</span>
