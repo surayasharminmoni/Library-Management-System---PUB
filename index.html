@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      (function () {
+        try {
+          window.addEventListener(
+            'error',
+            function (event) {
+              var src = (event && event.filename) || '';
+              var msg = (event && event.message) || '';
+              var stack = (event && event.error && event.error.stack) || '';
+              var fromExtension =
+                src.indexOf('chrome-extension://') === 0 ||
+                stack.indexOf('chrome-extension://') !== -1;
+              if (
+                fromExtension &&
+                msg.indexOf('Cannot set property fetch') !== -1
+              ) {
+                event.preventDefault();
+                if (typeof event.stopImmediatePropagation === 'function') {
+                  event.stopImmediatePropagation();
+                }
+              }
+            },
+            true
+          );
+
+          var target = window;
+          var d = Object.getOwnPropertyDescriptor(target, 'fetch');
+          if (!d && typeof Window !== 'undefined' && Window.prototype) {
+            var pd = Object.getOwnPropertyDescriptor(Window.prototype, 'fetch');
+            if (pd && pd.get && !pd.set) d = pd;
+          }
+          if (d && d.get && !d.set && d.configurable) {
+            var origGet = d.get;
+            var customFetch = null;
+            Object.defineProperty(target, 'fetch', {
+              configurable: true,
+              enumerable: !!d.enumerable,
+              get: function () {
+                return customFetch || origGet.call(target);
+              },
+              set: function (fn) {
+                customFetch = fn;
+              },
+            });
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Pundra University Central Library — Library Management System</title>
+    <meta name="description" content="Official Library Management System for Pundra University of Science & Technology (PUB) Central Library, Gokul, Bogura — catalog, circulation, journals, theses, members, dues, and reports." />
+    <meta property="og:title" content="Pundra University Central Library — Library Management System" />
+    <meta property="og:description" content="Official Library Management System for Pundra University of Science & Technology (PUB) Central Library, Gokul, Bogura — catalog, circulation, journals, theses, members, dues, and reports." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#F8FAFC] text-[#1E293B] antialiased selection:bg-[#4F46E5]/15 selection:text-[#4F46E5]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

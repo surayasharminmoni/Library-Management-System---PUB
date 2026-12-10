@@ -1,0 +1,184 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: Requires Firebase Auth session (Enable "Anonymous" sign-in in Firebase Console -> Authentication -> Sign-in method)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 120 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Connection health check (read-only)
+    match /test/connection {
+      allow get: if isAuthenticated();
+      allow list, write: if false;
+    }
+
+    // Library Settings (/settings/library)
+    match /settings/{settingId} {
+      allow get: if isAuthenticated() && settingId == 'library';
+      allow list: if false;
+      allow create, update: if isAuthenticated()
+        && settingId == 'library'
+        && isNonEmptyString(request.resource.data.libraryName, 200)
+        && request.resource.data.borrowingDurationDays is number
+        && request.resource.data.borrowingDurationDays >= 1
+        && request.resource.data.borrowingDurationDays <= 365
+        && request.resource.data.fineRatePerDay is number
+        && request.resource.data.fineRatePerDay >= 0
+        && request.resource.data.maxBooksPerMember is number
+        && request.resource.data.maxBooksPerMember >= 1
+        && request.resource.data.maxBooksPerMember <= 50;
+      allow delete: if false;
+    }
+
+    // Categories
+    match /categories/{categoryId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(categoryId)
+        && request.resource.data.id == categoryId
+        && isNonEmptyString(request.resource.data.name, 160)
+        && isNonEmptyString(request.resource.data.shelfPrefix, 40)
+        && isOptionalString(request.resource.data, 'description', 1000);
+      allow delete: if isAuthenticated() && isValidId(categoryId);
+    }
+
+    // Books
+    match /books/{bookId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(bookId)
+        && request.resource.data.id == bookId
+        && isNonEmptyString(request.resource.data.title, 300)
+        && isNonEmptyString(request.resource.data.author, 200)
+        && isNonEmptyString(request.resource.data.isbn, 60)
+        && request.resource.data.totalCopies is number
+        && request.resource.data.totalCopies >= 0
+        && request.resource.data.availableCopies is number
+        && request.resource.data.availableCopies >= 0
+        && request.resource.data.availableCopies <= request.resource.data.totalCopies;
+      allow delete: if isAuthenticated() && isValidId(bookId);
+    }
+
+    // Journals
+    match /journals/{journalId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(journalId)
+        && request.resource.data.id == journalId
+        && isNonEmptyString(request.resource.data.title, 300)
+        && isNonEmptyString(request.resource.data.publisher, 200)
+        && request.resource.data.publicationYear is number;
+      allow delete: if isAuthenticated() && isValidId(journalId);
+    }
+
+    // Theses
+    match /theses/{thesisId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(thesisId)
+        && request.resource.data.id == thesisId
+        && isNonEmptyString(request.resource.data.title, 350)
+        && isNonEmptyString(request.resource.data.researcher, 200)
+        && isNonEmptyString(request.resource.data.department, 160)
+        && request.resource.data.publicationYear is number;
+      allow delete: if isAuthenticated() && isValidId(thesisId);
+    }
+
+    // Members
+    match /members/{memberId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(memberId)
+        && request.resource.data.id == memberId
+        && isNonEmptyString(request.resource.data.memberCode, 60)
+        && isNonEmptyString(request.resource.data.fullName, 200)
+        && isNonEmptyString(request.resource.data.email, 200)
+        && request.resource.data.status in ['Active', 'Inactive'];
+      allow delete: if isAuthenticated() && isValidId(memberId);
+    }
+
+    // Loans
+    match /loans/{loanId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(loanId)
+        && request.resource.data.id == loanId
+        && isValidId(request.resource.data.bookId)
+        && isValidId(request.resource.data.memberId)
+        && request.resource.data.status in ['Issued', 'Returned']
+        && request.resource.data.fineAmount is number
+        && request.resource.data.fineAmount >= 0
+        && request.resource.data.finePaid is bool;
+      allow delete: if isAuthenticated() && isValidId(loanId);
+    }
+
+    // Reservations (Book Holds)
+    match /reservations/{reservationId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(reservationId)
+        && request.resource.data.id == reservationId
+        && isValidId(request.resource.data.bookId)
+        && isValidId(request.resource.data.memberId)
+        && request.resource.data.status in ['Active', 'Fulfilled', 'Cancelled'];
+      allow delete: if isAuthenticated() && isValidId(reservationId);
+    }
+
+    // Member Wishlists (Saved Reading Lists)
+    match /wishlists/{memberId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(memberId)
+        && request.resource.data.memberId == memberId
+        && request.resource.data.bookIds is list
+        && request.resource.data.bookIds.size() <= 200;
+      allow delete: if isAuthenticated() && isValidId(memberId);
+    }
+
+    // Payments
+    match /payments/{paymentId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(paymentId)
+        && request.resource.data.id == paymentId
+        && isValidId(request.resource.data.loanId)
+        && isValidId(request.resource.data.memberId)
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.status in ['Paid', 'Pending'];
+      allow delete: if isAuthenticated() && isValidId(paymentId);
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(notificationId)
+        && request.resource.data.id == notificationId
+        && isNonEmptyString(request.resource.data.title, 240)
+        && isNonEmptyString(request.resource.data.message, 1500)
+        && request.resource.data.read is bool
+        && request.resource.data.targetRole in ['admin', 'member', 'all'];
+      allow delete: if isAuthenticated() && isValidId(notificationId);
+    }
+
+    // Deny all other paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

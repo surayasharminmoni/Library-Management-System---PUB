@@ -1,0 +1,5 @@
+{
+  "name": "PUB Library Management System",
+  "description": "A modern, minimal SaaS Library Management System for catalog, circulation, members, dues, reports, and data backups.",
+  "requestFramePermissions": []
+}

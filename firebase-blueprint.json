@@ -1,0 +1,223 @@
+{
+  "entities": {
+    "Category": {
+      "title": "Category",
+      "description": "Book and journal classification category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "shelfPrefix": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "name", "shelfPrefix", "createdAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Library catalog book record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 300 },
+        "author": { "type": "string", "maxLength": 200 },
+        "isbn": { "type": "string", "maxLength": 60 },
+        "categoryId": { "type": "string", "maxLength": 120 },
+        "publisher": { "type": "string", "maxLength": 200 },
+        "publicationYear": { "type": "number" },
+        "totalCopies": { "type": "number" },
+        "availableCopies": { "type": "number" },
+        "shelfNumber": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "title", "author", "isbn", "categoryId", "totalCopies", "availableCopies"]
+    },
+    "Journal": {
+      "title": "Journal",
+      "description": "Academic journal record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 300 },
+        "author": { "type": "string", "maxLength": 200 },
+        "publisher": { "type": "string", "maxLength": 200 },
+        "volume": { "type": "string", "maxLength": 40 },
+        "issue": { "type": "string", "maxLength": 40 },
+        "publicationYear": { "type": "number" },
+        "categoryId": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "title", "publisher", "publicationYear"]
+    },
+    "Thesis": {
+      "title": "Thesis",
+      "description": "Research thesis archive record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 350 },
+        "researcher": { "type": "string", "maxLength": 200 },
+        "supervisor": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 160 },
+        "publicationYear": { "type": "number" },
+        "subCategory": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "title", "researcher", "department", "publicationYear"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Registered library member profile",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "memberCode": { "type": "string", "maxLength": 60 },
+        "fullName": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 160 },
+        "registrationDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "password": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "memberCode", "fullName", "email", "status"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Book issue and return circulation record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "bookId": { "type": "string", "maxLength": 120 },
+        "memberId": { "type": "string", "maxLength": 120 },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "expectedReturnDate": { "type": "string", "maxLength": 40 },
+        "actualReturnDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Issued", "Returned"] },
+        "fineAmount": { "type": "number" },
+        "finePaid": { "type": "boolean" },
+        "renewedCount": { "type": "number" }
+      },
+      "required": ["id", "bookId", "memberId", "issueDate", "expectedReturnDate", "status"]
+    },
+    "BookReservation": {
+      "title": "BookReservation",
+      "description": "Member book hold reservation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "bookId": { "type": "string", "maxLength": 120 },
+        "memberId": { "type": "string", "maxLength": 120 },
+        "requestedAt": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Active", "Fulfilled", "Cancelled"] }
+      },
+      "required": ["id", "bookId", "memberId", "requestedAt", "status"]
+    },
+    "Wishlist": {
+      "title": "Wishlist",
+      "description": "Saved reading list per member",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "maxLength": 120 },
+        "bookIds": { "type": "array" }
+      },
+      "required": ["memberId", "bookIds"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Library fine payment record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "loanId": { "type": "string", "maxLength": 120 },
+        "memberId": { "type": "string", "maxLength": 120 },
+        "bookId": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Pending"] },
+        "paidAt": { "type": "string", "maxLength": 40 },
+        "method": { "type": "string", "maxLength": 120 },
+        "referenceCode": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["id", "loanId", "memberId", "amount", "status", "referenceCode"]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "Library notification or reminder",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 240 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "timestamp": { "type": "string", "maxLength": 60 },
+        "read": { "type": "boolean" },
+        "targetRole": { "type": "string", "enum": ["admin", "member", "all"] },
+        "memberId": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "type", "title", "message", "timestamp", "read", "targetRole"]
+    },
+    "LibrarySettings": {
+      "title": "LibrarySettings",
+      "description": "Global PUB Central Library configuration and circulation policies",
+      "type": "object",
+      "properties": {
+        "libraryName": { "type": "string", "maxLength": 200 },
+        "libraryCode": { "type": "string", "maxLength": 60 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 400 },
+        "borrowingDurationDays": { "type": "number" },
+        "fineRatePerDay": { "type": "number" },
+        "maxBooksPerMember": { "type": "number" },
+        "currencySymbol": { "type": "string", "maxLength": 10 }
+      },
+      "required": ["libraryName", "borrowingDurationDays", "fineRatePerDay", "maxBooksPerMember"]
+    }
+  },
+  "firestore": {
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Library book and journal categories"
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Library books catalog"
+    },
+    "/journals/{journalId}": {
+      "schema": { "$ref": "#/entities/Journal" },
+      "description": "Academic journals collection"
+    },
+    "/theses/{thesisId}": {
+      "schema": { "$ref": "#/entities/Thesis" },
+      "description": "Research theses repository"
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Library registered members"
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Book issue, renewal, and return transactions"
+    },
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/BookReservation" },
+      "description": "Member book hold reservations"
+    },
+    "/wishlists/{memberId}": {
+      "schema": { "$ref": "#/entities/Wishlist" },
+      "description": "Member saved reading lists"
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Late fine payment history"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "Library announcements and deadline alerts"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/LibrarySettings" },
+      "description": "PUB Central Library configuration document (library)"
+    }
+  }
+}
