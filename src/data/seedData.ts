@@ -328,7 +328,7 @@ export function createSeedDatabase(): LibraryDatabase {
         currentSession: 'Summer 26',
         registrationDate: '2025-09-01',
         status: 'Active',
-        password: 'member123',
+        password: '',
       },
       {
         id: 'mem-02',
@@ -339,7 +339,7 @@ export function createSeedDatabase(): LibraryDatabase {
         department: 'Business Administration (BBA)',
         registrationDate: '2025-09-12',
         status: 'Active',
-        password: 'member123',
+        password: '',
       },
       {
         id: 'mem-03',
@@ -350,7 +350,7 @@ export function createSeedDatabase(): LibraryDatabase {
         department: 'Department of Public Health',
         registrationDate: '2025-10-04',
         status: 'Active',
-        password: 'member123',
+        password: '',
       },
       {
         id: 'mem-04',
@@ -361,7 +361,7 @@ export function createSeedDatabase(): LibraryDatabase {
         department: 'Electrical & Electronic Engineering (EEE)',
         registrationDate: '2025-11-18',
         status: 'Active',
-        password: 'member123',
+        password: '',
       },
       {
         id: 'mem-05',
@@ -372,7 +372,7 @@ export function createSeedDatabase(): LibraryDatabase {
         department: 'Department of Law',
         registrationDate: '2026-01-14',
         status: 'Active',
-        password: 'member123',
+        password: '',
       },
       {
         id: 'mem-06',
@@ -383,7 +383,7 @@ export function createSeedDatabase(): LibraryDatabase {
         department: 'Department of English',
         registrationDate: '2026-02-22',
         status: 'Inactive',
-        password: 'member123',
+        password: '',
       },
     ],
     loans: [
@@ -714,7 +714,7 @@ export function createSeedDatabase(): LibraryDatabase {
       adminJoinedDate: '2021-08-15',
       adminBio:
         'Oversees circulation desk operations, OPAC catalog governance, printed & e-book acquisitions, academic journals, and thesis archiving at Pundra University of Science & Technology Central Library (library.pundrauniversity.ac.bd). Library Office Administrator: Most. Rehena Khatun (+880 1571-786959).',
-      adminPassword: 'admin123',
+      adminPassword: '',
       borrowingDurationDays: 14,
       fineRatePerDay: 20.0,
       maxBooksPerMember: 5,

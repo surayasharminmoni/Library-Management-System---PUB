@@ -181,7 +181,7 @@ export function MembersPage() {
     setCurrentSession(m.currentSession || '');
     setRegistrationDate(m.registrationDate);
     setStatus(m.status);
-    setPassword(m.password || 'member123');
+    setPassword(m.password || '');
     setShowFormPassword(false);
     setFormError('');
     setFormOpen(true);
@@ -817,7 +817,7 @@ export function MembersPage() {
                       Password:{' '}
                       <span className="font-mono font-semibold text-[#1E293B]">
                         {showProfilePassword
-                          ? viewingMember.password || 'member123'
+                          ? viewingMember.password || 'Managed via UMS Auth'
                           : '••••••••'}
                       </span>
                     </span>

@@ -21,8 +21,12 @@ import {
   ShieldCheck,
   Sparkles,
   UserCircle,
+  Globe,
+  FolderArchive,
+  ClipboardList,
+  UserCheck,
 } from 'lucide-react';
-import { AdminNavPage, MemberNavPage, Role } from '../types/library';
+import type { AdminNavPage, MemberNavPage, Role, TeacherNavPage } from '../types/library';
 import { useLibrary } from '../context/LibraryContext';
 
 interface SidebarProps {
@@ -37,6 +41,11 @@ interface SidebarProps {
 
 const ADMIN_NAV: { id: AdminNavPage; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'e-library', label: 'e-Library', icon: Globe },
+  { id: 'digital-library', label: 'Digital Library', icon: FolderArchive },
+  { id: 'academic-search', label: 'Academic Search', icon: Search },
+  { id: 'student-report', label: 'Student Report (UMS)', icon: ClipboardList },
+  { id: 'ums-directory', label: 'UMS & Verification', icon: UserCheck },
   { id: 'books', label: 'Books', icon: BookOpen },
   { id: 'categories', label: 'Categories', icon: FolderTree },
   { id: 'journals', label: 'Journals', icon: Newspaper },
@@ -51,15 +60,27 @@ const ADMIN_NAV: { id: AdminNavPage; label: string; icon: React.ComponentType<{ 
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
+const TEACHER_NAV: { id: TeacherNavPage; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'dashboard', label: 'Teacher Dashboard', icon: LayoutDashboard },
+  { id: 'e-library', label: 'e-Library', icon: Globe },
+  { id: 'digital-library', label: 'Digital Library', icon: FolderArchive },
+  { id: 'academic-search', label: 'Academic Search', icon: Search },
+  { id: 'student-report', label: 'Student Report (UMS)', icon: ClipboardList },
+  { id: 'profile', label: 'Teacher Profile', icon: UserCircle },
+];
+
 const MEMBER_NAV: { id: MemberNavPage; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'catalog', label: 'Library Catalog', icon: Search },
+  { id: 'e-library', label: 'e-Library', icon: Globe },
+  { id: 'digital-library', label: 'Digital Library', icon: FolderArchive },
+  { id: 'academic-search', label: 'Academic Search', icon: Search },
+  { id: 'catalog', label: 'Library Catalog', icon: BookOpen },
   { id: 'borrowed', label: 'Borrowed Books', icon: BookOpen },
   { id: 'history', label: 'Borrowing History', icon: History },
   { id: 'dues-payments', label: 'Dues & Payments', icon: CreditCard },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'help-desk', label: 'AI Help Desk', icon: Sparkles },
-  { id: 'profile', label: 'Member Profile', icon: UserCircle },
+  { id: 'profile', label: 'Student Profile', icon: UserCircle },
 ];
 
 export function Sidebar({
@@ -81,7 +102,8 @@ export function Sidebar({
     return true;
   }).length;
 
-  const navItems = role === 'admin' ? ADMIN_NAV : MEMBER_NAV;
+  const navItems =
+    role === 'admin' ? ADMIN_NAV : role === 'teacher' ? TEACHER_NAV : MEMBER_NAV;
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-indigo-100/80">
@@ -202,6 +224,8 @@ export function Sidebar({
           className={`border-t border-indigo-100/80 px-4 py-3.5 ${
             role === 'admin'
               ? 'bg-gradient-to-r from-slate-50 via-white to-amber-50/40'
+              : role === 'teacher'
+              ? 'bg-gradient-to-r from-indigo-50/50 via-white to-sky-50/40'
               : 'bg-gradient-to-r from-emerald-50/50 via-white to-sky-50/40'
           }`}
         >
@@ -210,10 +234,18 @@ export function Sidebar({
           </p>
           <p
             className={`mt-0.5 truncate text-xs ${
-              role === 'admin' ? 'text-slate-600' : 'text-emerald-700'
+              role === 'admin'
+                ? 'text-slate-600'
+                : role === 'teacher'
+                ? 'text-indigo-700'
+                : 'text-emerald-700'
             }`}
           >
-            {role === 'admin' ? 'Administrator Console' : 'Member Reader Portal'}
+            {role === 'admin'
+              ? 'Administrator Console'
+              : role === 'teacher'
+              ? 'Teacher Portal (UMS Verified)'
+              : 'Student Portal (UMS Verified)'}
           </p>
         </div>
       )}
@@ -222,7 +254,6 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop sidebar */}
       <aside
         className={`no-print hidden shrink-0 transition-[width] duration-200 ease-out lg:block ${
           collapsed ? 'w-[76px]' : 'w-[248px]'
@@ -231,7 +262,6 @@ export function Sidebar({
         <div className="sticky top-0 h-screen">{sidebarContent}</div>
       </aside>
 
-      {/* Mobile slide-over */}
       <AnimatePresence>
         {mobileOpen && (
           <div className="no-print fixed inset-0 z-50 flex lg:hidden">

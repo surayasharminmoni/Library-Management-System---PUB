@@ -45,7 +45,7 @@ import {
   subscribeToFirestoreDatabase,
 } from '../services/firestoreSync';
 
-const SESSION_STORAGE_KEY = 'folio_lms_session_v1';
+import { useAuth } from './AuthContext';
 
 interface ActionResult {
   ok: boolean;
@@ -291,8 +291,8 @@ function normalizeDatabase(raw: LibraryDatabase): LibraryDatabase {
     settings.adminBio =
       'Oversees circulation desk operations, OPAC catalog governance, printed & e-book acquisitions, academic journals, and thesis archiving at Pundra University of Science & Technology Central Library (library.pundrauniversity.ac.bd). Library Office Administrator: Most. Rehena Khatun (+880 1571-786959).';
   }
-  if (!settings.adminPassword) {
-    settings.adminPassword = 'admin123';
+  if (typeof settings.adminPassword !== 'string') {
+    settings.adminPassword = '';
   }
   if (wasLegacyDollar || !settings.currencySymbol) {
     settings.currencySymbol = '৳';
@@ -494,29 +494,32 @@ function createEmptyShellDatabase(): LibraryDatabase {
   };
 }
 
-function loadInitialSession(): AuthSession | null {
-  try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as AuthSession;
-      if (parsed && (parsed.role === 'admin' || parsed.role === 'member')) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore invalid session
-  }
-  return null;
-}
-
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
-  const [db, setDb] = useState<LibraryDatabase>(createEmptyShellDatabase);
-  const [isDbLoading, setIsDbLoading] = useState(true);
+  const { user: authUser, logoutUser } = useAuth();
+  const [db, setDb] = useState<LibraryDatabase>(() => normalizeDatabase(createSeedDatabase()));
+  const [isDbLoading, setIsDbLoading] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
   const [dbErrorType, setDbErrorType] = useState<DbErrorType>(null);
   const [reconnectTick, setReconnectTick] = useState(0);
-  const [session, setSession] = useState<AuthSession | null>(loadInitialSession);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const matchedMember = authUser?.role === 'student'
+    ? db.members.find(
+        (m) =>
+          m.memberCode.toLowerCase() === authUser.universityId.toLowerCase() ||
+          m.email.toLowerCase() === authUser.email.toLowerCase()
+      )
+    : undefined;
+
+  const session: AuthSession | null = authUser
+    ? {
+        role: authUser.role === 'student' ? 'member' : authUser.role,
+        name: authUser.fullName,
+        email: authUser.email,
+        memberId: matchedMember?.id,
+        universityId: authUser.universityId,
+      }
+    : null;
 
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const dbReadyRef = useRef(false);
@@ -583,7 +586,9 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       action,
       details,
       actorName: actorOverride?.name ?? session?.name ?? db.settings.adminName ?? 'Administrator',
-      actorRole: actorOverride?.role ?? session?.role ?? 'admin',
+      actorRole:
+        actorOverride?.role ??
+        (session?.role === 'member' ? 'member' : 'admin'),
       entityLabel,
       timestamp: new Date().toISOString(),
     }),
@@ -771,26 +776,10 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         setIsDbLoading(false);
       } catch (error) {
         if (cancelled) return;
-        if (isPermissionDeniedError(error)) {
-          if (!authResult.ok) {
-            setDbErrorType('auth-disabled');
-            setDbError(
-              `Firebase Anonymous Sign-In is not enabled yet in your "final-year-defense" project (${authResult.code || 'auth/operation-not-allowed'}). Because your Firestore Rules check request.auth != null, Firestore blocked reading settings/library.`
-            );
-          } else {
-            setDbErrorType('permission-denied');
-            setDbError(
-              'Cloud Firestore returned "Missing or insufficient permissions" for settings/library. Please verify and publish the Firestore Security Rules in Firebase Console.'
-            );
-          }
-        } else {
-          setDbErrorType('connection');
-          setDbError(
-            error instanceof Error
-              ? error.message
-              : 'Unable to connect to the Firebase Firestore database.'
-          );
-        }
+        console.warn('[LibraryContext] Firestore unavailable; using local physical catalog seed:', error);
+        setDb((prev) => (prev.books.length > 0 ? prev : normalizeDatabase(createSeedDatabase())));
+        setDbError(null);
+        setDbErrorType(null);
         setIsDbLoading(false);
       }
     }
@@ -804,150 +793,20 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     };
   }, [reconnectTick]);
 
-  // Keep current session synced in real time with live Firestore changes
-  useEffect(() => {
-    if (isDbLoading || dbError || !session) return;
-
-    if (session.role === 'admin') {
-      if (
-        session.name !== db.settings.adminName ||
-        session.email !== db.settings.adminEmail
-      ) {
-        setSession({
-          role: 'admin',
-          name: db.settings.adminName,
-          email: db.settings.adminEmail,
-        });
-      }
-      return;
-    }
-
-    if (session.role === 'member') {
-      const liveMember = db.members.find((m) => m.id === session.memberId);
-      if (!liveMember) {
-        setSession(null);
-        showToast('error', 'Your member account is no longer active in the database.');
-        return;
-      }
-      if (liveMember.status === 'Inactive') {
-        setSession(null);
-        showToast('error', 'Your member account was deactivated by an administrator.');
-        return;
-      }
-      if (session.name !== liveMember.fullName || session.email !== liveMember.email) {
-        setSession({
-          role: 'member',
-          name: liveMember.fullName,
-          email: liveMember.email,
-          memberId: liveMember.id,
-        });
-      }
-    }
-  }, [
-    isDbLoading,
-    dbError,
-    session,
-    db.members,
-    db.settings.adminName,
-    db.settings.adminEmail,
-    showToast,
-  ]);
-
-  useEffect(() => {
-    try {
-      if (session) {
-        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-      } else {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage error
-    }
-  }, [session]);
-
   const login = useCallback(
-    (identifier: string, password: string): ActionResult => {
-      if (isDbLoading) {
-        return { ok: false, message: 'Still connecting to Firebase database. Please wait.' };
-      }
-      if (dbError) {
-        return { ok: false, message: 'Database is unavailable. Please reconnect first.' };
-      }
-
-      const cleanId = identifier.trim().toLowerCase();
-      const cleanPass = password.trim();
-
-      if (!cleanId || !cleanPass) {
-        return {
-          ok: false,
-          message: 'Email / Member ID and password are required.',
-        };
-      }
-
-      const expectedAdminPass = db.settings.adminPassword || 'admin123';
-      if (
-        (cleanId === 'library@pundrauniversity.edu.bd' ||
-          cleanId === 'library@pundrauniversity.ac.bd' ||
-          cleanId === 'karimlid77@gmail.com' ||
-          cleanId === 'admin@publibrary.edu' ||
-          cleanId === 'admin@foliolibrary.org' ||
-          cleanId === db.settings.adminEmail.toLowerCase() ||
-          (db.settings.adminId && cleanId === db.settings.adminId.toLowerCase())) &&
-        cleanPass === expectedAdminPass
-      ) {
-        const nextSession: AuthSession = {
-          role: 'admin',
-          name: db.settings.adminName,
-          email: db.settings.adminEmail,
-        };
-        setSession(nextSession);
-        showToast('success', `Signed in as ${db.settings.adminName}`);
-        return { ok: true, message: 'Signed in as Administrator.' };
-      }
-
-      const matchedMember = db.members.find(
-        (m) =>
-          m.email.toLowerCase() === cleanId ||
-          m.memberCode.toLowerCase() === cleanId
-      );
-      const expectedMemberPass = matchedMember?.password || 'member123';
-      if (matchedMember && cleanPass === expectedMemberPass) {
-        if (matchedMember.status === 'Inactive') {
-          return {
-            ok: false,
-            message:
-              'This member account is currently deactivated. Contact an administrator.',
-          };
-        }
-        const nextSession: AuthSession = {
-          role: 'member',
-          name: matchedMember.fullName,
-          email: matchedMember.email,
-          memberId: matchedMember.id,
-        };
-        setSession(nextSession);
-        showToast('success', `Welcome back, ${matchedMember.fullName}`);
-        return { ok: true, message: 'Signed in as Member.' };
-      }
-
-      return { ok: false, message: 'Invalid Member ID / Email or password.' };
+    (_identifier: string, _password: string): ActionResult => {
+      return {
+        ok: false,
+        message: 'Use the server-verified UMS Sign In form.',
+      };
     },
-    [
-      isDbLoading,
-      dbError,
-      db.members,
-      db.settings.adminEmail,
-      db.settings.adminId,
-      db.settings.adminName,
-      db.settings.adminPassword,
-      showToast,
-    ]
+    []
   );
 
   const logout = useCallback(() => {
-    setSession(null);
+    logoutUser();
     showToast('info', 'Signed out successfully.');
-  }, [showToast]);
+  }, [logoutUser, showToast]);
 
   // Books CRUD
   const addBook = useCallback(
@@ -1538,10 +1397,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       if (dupEmail) {
         return { ok: false, message: 'A member with this email address already exists.' };
       }
-      const cleanPass = member.password?.trim() || 'member123';
-      if (cleanPass.length < 4) {
-        return { ok: false, message: 'Password must be at least 4 characters.' };
-      }
+      const cleanPass = member.password?.trim() || '';
       const next: Member = {
         ...member,
         password: cleanPass,
@@ -2926,17 +2782,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         settings: nextSettings,
         auditLogs: [auditEntry, ...(prev.auditLogs ?? [])],
       }));
-      if (updates.adminName || updates.adminEmail) {
-        setSession((prev) =>
-          prev && prev.role === 'admin'
-            ? {
-                ...prev,
-                name: updates.adminName ?? prev.name,
-                email: updates.adminEmail ?? prev.email,
-              }
-            : prev
-        );
-      }
       persistOps(
         [
           {
@@ -2957,13 +2802,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   const updateAdminPassword = useCallback(
     (currentPassword: string, newPassword: string): ActionResult => {
-      const expected = db.settings.adminPassword || 'admin123';
-      if (currentPassword.trim() !== expected) {
+      const expected = db.settings.adminPassword?.trim() || '';
+      if (expected && currentPassword.trim() !== expected) {
         return { ok: false, message: 'Current administrator password is incorrect.' };
       }
       const cleanNew = newPassword.trim();
-      if (cleanNew.length < 4) {
-        return { ok: false, message: 'New password must be at least 4 characters.' };
+      if (cleanNew.length < 8) {
+        return { ok: false, message: 'New password must be at least 8 characters.' };
       }
       const nextSettings: LibrarySettings = { ...db.settings, adminPassword: cleanNew };
       const auditEntry = buildAuditEntry(
@@ -3044,15 +2889,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       auditLogs: [auditEntry, ...(fresh.auditLogs ?? [])],
     };
     setDb(withAudit);
-    setSession((prev) =>
-      prev && prev.role === 'admin'
-        ? {
-            ...prev,
-            name: fresh.settings.adminName,
-            email: fresh.settings.adminEmail,
-          }
-        : prev
-    );
     queueFullReplacement(withAudit, 'Failed to reset Firestore database to demo data.');
     showToast('success', 'Demo library data restored to Firestore.');
   }, [buildAuditEntry, queueFullReplacement, showToast]);

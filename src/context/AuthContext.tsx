@@ -1,0 +1,322 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { ApiAuthUser, UmsCheckResult, UmsTaxonomy } from '../types/library';
+
+export interface SampleUmsStudent {
+  student_id: string;
+  full_name: string;
+  status: string;
+  batch_name: string;
+  dept_code: string;
+  is_registered: number;
+}
+
+export interface SampleUmsTeacher {
+  teacher_id: string;
+  full_name: string;
+  designation: string;
+  status: string;
+  dept_code: string;
+  is_registered: number;
+}
+
+export interface BootstrapStatus {
+  adminConfigured: boolean;
+  envLocked: boolean;
+  sampleStudents: SampleUmsStudent[];
+  sampleTeachers: SampleUmsTeacher[];
+}
+
+export interface AuthActionResult {
+  ok: boolean;
+  status?: 'Verified' | 'Pending' | 'Invalid ID';
+  message: string;
+}
+
+interface AuthContextValue {
+  user: ApiAuthUser | null;
+  token: string | null;
+  taxonomy: UmsTaxonomy | null;
+  bootstrapStatus: BootstrapStatus | null;
+  isLoadingBootstrap: boolean;
+  refreshBootstrapStatus: () => Promise<void>;
+  refreshTaxonomy: () => Promise<void>;
+  checkUmsId: (role: 'student' | 'teacher', universityId: string) => Promise<UmsCheckResult>;
+  registerUser: (input: {
+    role: 'student' | 'teacher';
+    universityId: string;
+    password: string;
+    confirmPassword: string;
+  }) => Promise<AuthActionResult>;
+  loginUser: (identifier: string, password: string) => Promise<AuthActionResult>;
+  setupInitialAdmin: (input: {
+    fullName: string;
+    email: string;
+    password: string;
+    confirmPassword: string;
+  }) => Promise<AuthActionResult>;
+  logoutUser: () => void;
+  apiFetch: <T>(path: string, init?: RequestInit) => Promise<T>;
+  apiFetchBlob: (path: string) => Promise<{ blob: Blob; filename: string; contentType: string }>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  // Security: Keep bearer token strictly in React memory (never persisted in localStorage/sessionStorage)
+  const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<ApiAuthUser | null>(null);
+  const [taxonomy, setTaxonomy] = useState<UmsTaxonomy | null>(null);
+  const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus | null>(null);
+  const [isLoadingBootstrap, setIsLoadingBootstrap] = useState(true);
+
+  const refreshBootstrapStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/bootstrap-status');
+      if (res.ok) {
+        const data = (await res.json()) as BootstrapStatus;
+        setBootstrapStatus(data);
+      }
+    } catch {
+      // Ignore transient load error; UI handles null gracefully
+    } finally {
+      setIsLoadingBootstrap(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBootstrapStatus();
+  }, [refreshBootstrapStatus]);
+
+  const apiFetch = useCallback(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      const headers = new Headers(init?.headers || {});
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+
+      const res = await fetch(path, {
+        ...init,
+        headers,
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const payload = contentType.includes('application/json') ? await res.json() : null;
+
+      if (!res.ok) {
+        const errMsg =
+          (payload && (payload.error || payload.message)) ||
+          `Request failed with status ${res.status}.`;
+        throw new Error(errMsg);
+      }
+
+      return payload as T;
+    },
+    [token]
+  );
+
+  const apiFetchBlob = useCallback(
+    async (path: string): Promise<{ blob: Blob; filename: string; contentType: string }> => {
+      const headers = new Headers();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      const res = await fetch(path, { headers });
+      if (!res.ok) {
+        let message = 'Unable to retrieve document file.';
+        try {
+          const errJson = (await res.json()) as { error?: string };
+          if (errJson.error) message = errJson.error;
+        } catch {
+          // ignore
+        }
+        throw new Error(message);
+      }
+      const disposition = res.headers.get('content-disposition') || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const filename = match?.[1] || 'document.pdf';
+      const contentType = res.headers.get('content-type') || 'application/pdf';
+      const blob = await res.blob();
+      return { blob, filename, contentType };
+    },
+    [token]
+  );
+
+  const refreshTaxonomy = useCallback(async () => {
+    if (!token) {
+      setTaxonomy(null);
+      return;
+    }
+    try {
+      const data = await apiFetch<UmsTaxonomy>('/api/ums/taxonomy');
+      setTaxonomy(data);
+    } catch {
+      // Handled per view
+    }
+  }, [apiFetch, token]);
+
+  useEffect(() => {
+    if (token && user) {
+      void refreshTaxonomy();
+    } else {
+      setTaxonomy(null);
+    }
+  }, [refreshTaxonomy, token, user]);
+
+  const checkUmsId = useCallback(
+    async (role: 'student' | 'teacher', universityId: string): Promise<UmsCheckResult> => {
+      const res = await fetch('/api/auth/check-ums', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role, universityId }),
+      });
+      const data = (await res.json()) as UmsCheckResult;
+      return data;
+    },
+    []
+  );
+
+  const registerUser = useCallback(
+    async (input: {
+      role: 'student' | 'teacher';
+      universityId: string;
+      password: string;
+      confirmPassword: string;
+    }): Promise<AuthActionResult> => {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json()) as {
+        status?: 'Verified' | 'Pending' | 'Invalid ID';
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: data.status || 'Invalid ID',
+          message: data.error || data.message || 'Registration failed.',
+        };
+      }
+      void refreshBootstrapStatus();
+      return {
+        ok: true,
+        status: data.status || 'Verified',
+        message: data.message || 'Registration completed.',
+      };
+    },
+    [refreshBootstrapStatus]
+  );
+
+  const loginUser = useCallback(
+    async (identifier: string, password: string): Promise<AuthActionResult> => {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password }),
+      });
+      const data = (await res.json()) as {
+        status?: 'Verified' | 'Pending' | 'Invalid ID';
+        message?: string;
+        error?: string;
+        token?: string;
+        user?: ApiAuthUser;
+      };
+
+      if (!res.ok || !data.token || !data.user) {
+        return {
+          ok: false,
+          status: data.status || 'Invalid ID',
+          message: data.error || data.message || 'Sign in failed.',
+        };
+      }
+
+      setToken(data.token);
+      setUser(data.user);
+      return {
+        ok: true,
+        status: 'Verified',
+        message: data.message || 'Signed in successfully.',
+      };
+    },
+    []
+  );
+
+  const setupInitialAdmin = useCallback(
+    async (input: {
+      fullName: string;
+      email: string;
+      password: string;
+      confirmPassword: string;
+    }): Promise<AuthActionResult> => {
+      const res = await fetch('/api/auth/setup-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json()) as {
+        status?: 'Verified' | 'Pending' | 'Invalid ID';
+        message?: string;
+        error?: string;
+        token?: string;
+        user?: ApiAuthUser;
+      };
+      if (!res.ok || !data.token || !data.user) {
+        return {
+          ok: false,
+          message: data.error || data.message || 'Unable to configure admin account.',
+        };
+      }
+      setToken(data.token);
+      setUser(data.user);
+      void refreshBootstrapStatus();
+      return {
+        ok: true,
+        status: 'Verified',
+        message: data.message || 'Administrator initialized.',
+      };
+    },
+    [refreshBootstrapStatus]
+  );
+
+  const logoutUser = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    setTaxonomy(null);
+  }, []);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        taxonomy,
+        bootstrapStatus,
+        isLoadingBootstrap,
+        refreshBootstrapStatus,
+        refreshTaxonomy,
+        checkUmsId,
+        registerUser,
+        loginUser,
+        setupInitialAdmin,
+        logoutUser,
+        apiFetch,
+        apiFetchBlob,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return ctx;
+}
