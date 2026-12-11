@@ -1,0 +1,308 @@
+{
+  "university": "Pundra University of Science & Technology (PUB)",
+  "department": "Computer Science & Engineering (CSE)",
+  "source": "https://pundrauniversity.ac.bd/departments/computer-science-and-engineering/faculty-members",
+  
+  "coordinators": [
+    {
+      "uniqueId": "30860176",
+      "shortCode": "HEH",
+      "name": "Md. Habib Ehsanul Hoque",
+      "designation": "Assistant Professor & Head",
+      "coordinationRole": "Chief Coordinator & Department Head",
+      "portalAccess": ["coordinator", "head", "advisor", "teacher"],
+      "email": "ehsanamil@gmail.com",
+      "phone": "01786-044388",
+      "office": "NB-404 (Head Office, 3rd Floor, New Building)"
+    },
+    {
+      "uniqueId": "01948833",
+      "shortCode": "MZI",
+      "name": "M. Z. I. Juwel",
+      "designation": "Lecturer & Routine Coordinator",
+      "coordinationRole": "Routine & Schedule Coordinator (Summer-2026 Routine v1.7, Clash Resolution)",
+      "portalAccess": ["coordinator", "teacher"],
+      "email": "mzijuwel@gmail.com",
+      "phone": "01303-283604",
+      "office": "NB-401 (3rd Floor)"
+    },
+    {
+      "uniqueId": "66895024",
+      "shortCode": "SR",
+      "name": "Mst. Sahela Rahman",
+      "designation": "Lecturer & Course Coordinator",
+      "coordinationRole": "Academic Advising & Course Program Coordinator",
+      "portalAccess": ["coordinator", "advisor", "teacher"],
+      "email": "srtinni@gmail.com",
+      "phone": "01780-784770",
+      "office": "NB-401 (Course Coordination Office, 3rd Floor)"
+    },
+    {
+      "uniqueId": "48962374",
+      "shortCode": "MRA",
+      "name": "Prof. Dr. Md. Rafiqul Ahsan",
+      "designation": "Dean, Faculty of Science & Engineering",
+      "coordinationRole": "Supervisory Dean & Faculty Coordinator (CSE, EEE, CE)",
+      "portalAccess": ["dean", "coordinator", "teacher"],
+      "email": "mrahsanphy@gmail.com",
+      "phone": "01718-822065",
+      "office": "NB-403 (Dean's Office, 3rd Floor)"
+    }
+  ],
+
+  "advisors": [
+    {
+      "uniqueId": "66895024",
+      "shortCode": "SR",
+      "name": "Mst. Sahela Rahman",
+      "designation": "Lecturer & Academic Advising Coordinator",
+      "advisingScope": "Lead Academic Advisor (All Batches Add/Drop, Retake & Course Registration Approvals)",
+      "email": "srtinni@gmail.com",
+      "phone": "01780-784770",
+      "office": "NB-401 (3rd Floor)"
+    },
+    {
+      "uniqueId": "30860176",
+      "shortCode": "HEH",
+      "name": "Md. Habib Ehsanul Hoque",
+      "designation": "Assistant Professor & Head",
+      "advisingScope": "Chief Academic Advisor & Dept Head (Final Approvals & Special Academic Sanctions)",
+      "email": "ehsanamil@gmail.com",
+      "phone": "01786-044388",
+      "office": "NB-404 (3rd Floor)"
+    },
+    {
+      "uniqueId": "21120539",
+      "shortCode": "IM",
+      "name": "Indraneel Misra",
+      "designation": "Assistant Professor",
+      "advisingScope": "Senior Academic Advisor (HSC Regular Batches & Graduation Verification)",
+      "email": "misraindraneel@gmail.com",
+      "phone": "01792-047999",
+      "office": "NB-402 (3rd Floor)"
+    },
+    {
+      "uniqueId": "99688612",
+      "shortCode": "MRK",
+      "name": "Most. Rehena Khatun",
+      "designation": "Assistant Professor",
+      "advisingScope": "Senior Academic Advisor (Diploma Regular Batches & Credit Evaluations)",
+      "email": "rehenak1991@gmail.com",
+      "phone": "01571-786959",
+      "office": "NB-402 (3rd Floor)"
+    },
+    {
+      "uniqueId": "64350917",
+      "shortCode": "MJ",
+      "name": "Moslema Jahan",
+      "designation": "Assistant Professor",
+      "advisingScope": "Senior Academic Advisor (Female Students & Basic Sciences)",
+      "email": "moslemajahan.math@gmail.com",
+      "phone": "01731-557230",
+      "office": "NB-402 (3rd Floor)"
+    }
+  ],
+
+  "teachers": [
+    {
+      "slNo": 1,
+      "uniqueId": "30860176",
+      "shortCode": "HEH",
+      "name": "Md. Habib Ehsanul Hoque",
+      "designation": "Assistant Professor & Head",
+      "email": "ehsanamil@gmail.com",
+      "phone": "01786-044388",
+      "office": "NB-404 (Head Office, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 2,
+      "uniqueId": "64350917",
+      "shortCode": "MJ",
+      "name": "Moslema Jahan",
+      "designation": "Assistant Professor",
+      "email": "moslemajahan.math@gmail.com",
+      "phone": "01731-557230",
+      "office": "NB-402 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 3,
+      "uniqueId": "99688612",
+      "shortCode": "MRK",
+      "name": "Most. Rehena Khatun",
+      "designation": "Assistant Professor",
+      "email": "rehenak1991@gmail.com",
+      "phone": "01571-786959",
+      "office": "NB-402 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 4,
+      "uniqueId": "54274516",
+      "shortCode": "MM",
+      "name": "Mrittika Mahbub",
+      "designation": "Assistant Professor",
+      "email": "mrittikatania@gmail.com",
+      "phone": "01701-577906",
+      "office": "NB-402 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 5,
+      "uniqueId": "21120539",
+      "shortCode": "IM",
+      "name": "Indraneel Misra",
+      "designation": "Assistant Professor",
+      "email": "indraneel.misra@pub.ac.bd",
+      "phone": "01792-047999",
+      "office": "NB-402 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 6,
+      "uniqueId": "02864045",
+      "shortCode": "RIC",
+      "name": "Md. Riadul Islam Chowdhury",
+      "designation": "Assistant Professor",
+      "email": "riadul.mric@gmail.com",
+      "phone": "01822-821083",
+      "office": "NB-402 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 7,
+      "uniqueId": "75058901",
+      "shortCode": "AR",
+      "name": "Md. Ataur Rahman",
+      "designation": "Lecturer (on Study Leave)",
+      "email": "ataur4901@gmail.com",
+      "phone": "01737-951087",
+      "office": "Academic Building (Higher Studies / On Leave)"
+    },
+    {
+      "slNo": 8,
+      "uniqueId": "74656178",
+      "shortCode": "RRP",
+      "name": "Radha Rani Paul",
+      "designation": "Lecturer",
+      "email": "radhapaul03@gmail.com",
+      "phone": "01623-895008",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 9,
+      "uniqueId": "66895024",
+      "shortCode": "SR",
+      "name": "Mst. Sahela Rahman",
+      "designation": "Lecturer & Course Coordinator",
+      "email": "srtinni@gmail.com",
+      "phone": "01780-784770",
+      "office": "NB-401 (Coordinator Office, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 10,
+      "uniqueId": "73640414",
+      "shortCode": "NH",
+      "name": "Nahid Hasan",
+      "designation": "Lecturer",
+      "email": "nahidpundra.cse@gmail.com",
+      "phone": "01300-536083",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 11,
+      "uniqueId": "01948833",
+      "shortCode": "MZI",
+      "name": "M. Z. I. Juwel",
+      "designation": "Lecturer & Routine Coordinator",
+      "email": "mzijuwel@gmail.com",
+      "phone": "01303-283604",
+      "office": "NB-401 (Coordinator Office, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 12,
+      "uniqueId": "86347807",
+      "shortCode": "FSF",
+      "name": "Md. Forhan Shahriar Fahim",
+      "designation": "Lecturer",
+      "email": "forhan.shahriar.fahim@gmail.com",
+      "phone": "01318-486103",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 13,
+      "uniqueId": "84101943",
+      "shortCode": "NR",
+      "name": "Nafiu Rahman",
+      "designation": "Lecturer",
+      "email": "nafiur463@gmail.com",
+      "phone": "01632-201717",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 14,
+      "uniqueId": "16648802",
+      "shortCode": "AKS",
+      "name": "Ankar Kumar Saha",
+      "designation": "Lecturer",
+      "email": "ankarkumarankar572@gmail.com",
+      "phone": "01746-086052",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 15,
+      "uniqueId": "60877867",
+      "shortCode": "APS",
+      "name": "Sri Apurbo Saha",
+      "designation": "Lecturer",
+      "email": "apurbosaha.cse@gmail.com",
+      "phone": "01980-729437",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 16,
+      "uniqueId": "58291436",
+      "shortCode": "SJJ",
+      "name": "Syed Jahin Jarif",
+      "designation": "Lecturer",
+      "email": "jj.jahinjarif@gmail.com",
+      "phone": "01701-044230",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 17,
+      "uniqueId": "41759283",
+      "shortCode": "MAA",
+      "name": "Md. Abdul Alim",
+      "designation": "Lecturer",
+      "email": "cse.abdulalim@gmail.com",
+      "phone": "01748-049519",
+      "office": "NB-401 (Faculty Room, 3rd Floor, New Building)"
+    },
+    {
+      "slNo": 18,
+      "uniqueId": "04368441",
+      "shortCode": "DD",
+      "name": "Dr. Dipankar Das",
+      "designation": "Professor (Adjunct Faculty)",
+      "email": "dipankar@ru.ac.bd",
+      "phone": "01701-935297",
+      "office": "Dept. of ICE, University of Rajshahi / Adjunct Faculty Room PUB"
+    },
+    {
+      "slNo": 19,
+      "uniqueId": "89547013",
+      "shortCode": "AMAR",
+      "name": "Dr. Aurangzib Md. Abdur Rahman",
+      "designation": "Professor (Adjunct Faculty)",
+      "email": "amar_ice@ru.ac.bd",
+      "phone": "01713-377037",
+      "office": "Dept. of ICE, University of Rajshahi / Adjunct Faculty Room PUB"
+    },
+    {
+      "slNo": 20,
+      "uniqueId": "48962374",
+      "shortCode": "MRA",
+      "name": "Prof. Dr. Md. Rafiqul Ahsan",
+      "designation": "Dean, Faculty of Science & Engineering",
+      "email": "mrahsanphy@gmail.com",
+      "phone": "01718-822065",
+      "office": "NB-403 (Dean's Office, 3rd Floor)"
+    }
+  ]
+}

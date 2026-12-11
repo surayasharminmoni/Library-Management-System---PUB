@@ -18,6 +18,7 @@ import {
   ToastMessage,
 } from '../types/library';
 import { createSeedDatabase } from '../data/seedData';
+import { evaluatePasswordStrength } from '../utils/passwordStrength';
 import {
   addDaysISO,
   computeLoanFine,
@@ -2807,8 +2808,9 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: 'Current administrator password is incorrect.' };
       }
       const cleanNew = newPassword.trim();
-      if (cleanNew.length < 8) {
-        return { ok: false, message: 'New password must be at least 8 characters.' };
+      const strength = evaluatePasswordStrength(cleanNew);
+      if (!strength.isStrong) {
+        return { ok: false, message: strength.errorMessage };
       }
       const nextSettings: LibrarySettings = { ...db.settings, adminPassword: cleanNew };
       const auditEntry = buildAuditEntry(
@@ -2880,8 +2882,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     const fresh = normalizeDatabase(createSeedDatabase());
     const auditEntry = buildAuditEntry(
       'system',
-      'Demo Data Restored',
-      `Reset library database to Pundra University Central Library seed dataset (${fresh.books.length} books, ${fresh.members.length} members).`,
+      'Default Data Restored',
+      `Reset library data to default records (${fresh.books.length} books, ${fresh.members.length} members).`,
       'System Reset'
     );
     const withAudit: LibraryDatabase = {
@@ -2889,8 +2891,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       auditLogs: [auditEntry, ...(fresh.auditLogs ?? [])],
     };
     setDb(withAudit);
-    queueFullReplacement(withAudit, 'Failed to reset Firestore database to demo data.');
-    showToast('success', 'Demo library data restored to Firestore.');
+    queueFullReplacement(withAudit, 'Failed to reset database to default data.');
+    showToast('success', 'Default library data restored.');
   }, [buildAuditEntry, queueFullReplacement, showToast]);
 
   const clearAllData = useCallback(() => {

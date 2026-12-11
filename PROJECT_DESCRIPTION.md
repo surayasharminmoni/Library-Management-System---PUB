@@ -1,384 +1,310 @@
 # Pundra University Central Library — Complete Project Description & System Guide
 
-> **A comprehensive, easy-to-understand guide to every module, feature, workflow, database connection, and real-time automation in the Pundra University Central Library Management System (`PUB-LIB-01`).**
+> **A clear, part-by-part guide from start to finish explaining every concept, user portal, security flow, database table, and real-world workflow in the Pundra University Central Library & UMS Digital Portal (`PUB-LIB-01`).**
 
 ---
 
-## 1. Project Overview (In Simple Words)
+## Table of Contents
 
-The **Pundra University Central Library Management System** is a modern, cloud-connected web application built specifically for the **Central Library of Pundra University of Science & Technology (PUB)** in Gokul, Bogura, Bangladesh (`https://library.pundrauniversity.ac.bd/`).
+- [Part 1: Project Overview & Purpose](#part-1-project-overview--purpose)
+- [Part 2: Official University Identity & Preloaded Academic Data](#part-2-official-university-identity--preloaded-academic-data)
+- [Part 3: User Roles, Separate Portals & Access Matrix](#part-3-user-roles-separate-portals--access-matrix)
+- [Part 4: Step-by-Step Authentication, Admin OTP & Strong Password Flow](#part-4-step-by-step-authentication-admin-otp--strong-password-flow)
+- [Part 5: Complete Module-by-Module Feature Guide](#part-5-complete-module-by-module-feature-guide)
+  - [5A. Global Shell & Shared UI Experience](#5a-global-shell--shared-ui-experience)
+  - [5B. Administrator Console (18 Modules)](#5b-administrator-console-18-modules)
+  - [5C. Teacher Portal (6 Modules)](#5c-teacher-portal-6-modules)
+  - [5D. Student / Member Portal (11 Modules)](#5d-student--member-portal-11-modules)
+- [Part 6: End-to-End Real-World User Walkthroughs](#part-6-end-to-end-real-world-user-walkthroughs)
+- [Part 7: System Architecture (How Everything Connects)](#part-7-system-architecture-how-everything-connects)
+- [Part 8: Complete Database Design (SQLite + Firestore)](#part-8-complete-database-design-sqlite--firestore)
+- [Part 9: Security Architecture & Safeguards](#part-9-security-architecture--safeguards)
+- [Part 10: Presentation & Defense Q&A Cheat Sheet](#part-10-presentation--defense-qa-cheat-sheet)
 
-Instead of maintaining paper registers, disconnected Excel sheets, or manual fine calculations, this platform brings **Librarians (Admins)** and **Students/Faculty (Members)** into one unified, real-time system powered by **Firebase Cloud Firestore**. Whenever a librarian issues a book, collects a fine, or updates library rules—or whenever a student borrows a book, places a hold, or saves a reading list—**every connected screen updates automatically in real time without refreshing the page**.
+---
 
-### Problems Solved by This System
+## Part 1: Project Overview & Purpose
 
-| Traditional Library Challenge | How This Application Solves It |
+### What Is This System?
+The **Pundra University Central Library & UMS Digital Portal** is a full-stack web application built for **Pundra University of Science & Technology (PUB)** in Gokul, Bogura, Bangladesh (`https://library.pundrauniversity.ac.bd/` & `https://pundrauniversity.ac.bd/`).
+
+It brings together **three core university services** inside one unified platform:
+1. **UMS-Verified Identity & Onboarding:** Every student and teacher is verified against the university's relational UMS directory (Faculties, Departments, HSC/Diploma Streams, Programs, and Batches) and activates their account using an **Admin-issued One-Time Password (OTP)** plus a **strong personal password**.
+2. **e-Library & Digital Repository:** A searchable digital archive of e-Books, Academic Journals, Lecture Notes, Course Materials, Theses, Project Reports, and Research Papers—with inline document preview, upload, and download tracking.
+3. **Physical Library Circulation & Management:** Complete print catalog management, real-time book borrowing/returning/renewals, reservation hold queues, automatic Bangladeshi Taka (`৳`) overdue fine tracking, bKash/Nagad/Cash settlement, Print/PDF/DOCX reporting, Digital Library Cards, Follow-Up Emails, Audit Logging, and a Bilingual (English/Bangla/Banglish) AI Help Desk.
+
+### Real-World Problems Solved
+
+| Everyday University Library Challenge | How This Platform Solves It |
 | :--- | :--- |
-| Manual book tracking & copy count errors | Automatic `availableCopies` increment/decrement inside atomic Firestore batches—impossible to over-issue copies. |
-| Late fine miscalculations & disputes | Automatic daily fine calculation (`overdueDays × fineRatePerDay` in BDT `৳`) with transparent invoice & payment history (`bKash`, `Nagad`, `Cash`). |
-| Students not knowing if a book is available or on which shelf | Live searchable Catalog with real-time copy counts, shelf numbers (`CS-104`, etc.), self-borrowing, and Hold Queue. |
-| Slow manual follow-ups for overdue books | 1-click **Auto-Generated Follow-Up Email** (English & Bangla) pre-filled with the member's exact borrowed books, due dates, and fines. |
-| Lack of accountability for staff actions | Real-time **Admin Audit Log** on the Dashboard tracking every book issuance, return, member registration, fine settlement, and setting change. |
-| Repetitive student questions at the library desk | Built-in **Bilingual AI Help Desk** (English, Bangla, Banglish) available both as a dedicated page and a floating modal—answering directly from the live database. |
-| Unformatted browser prints & missing Word/PDF reports | Built-in **Print, PDF (`jsPDF`), Microsoft Word (`.docx`), and CSV** exporters for all institutional reports and Digital Library Cards. |
+| Unauthorized or fake account registrations | Only official UMS-listed Students & Teachers can activate accounts using a single-use, time-limited **Admin OTP** and a strictly validated **Strong Password**. |
+| Mixing Admin and Student login screens | **Separate routes:** Students & Teachers sign in at `/`, while Administrators have a dedicated portal at `/admin`. |
+| Confusing academic dropdowns (wrong batches/streams) | **Strict sequential cascading filters:** Every dropdown (Faculty → Department → Program/Stream → Batch → Section → Status) stays locked until the previous step is selected. |
+| Scattered lecture notes, theses, and project reports | Dedicated **e-Library** and **Digital Library** modules with Faculty/Department/Program/Batch tagging, inline preview, upload, and download counters. |
+| Manual batch-wise student lists & Excel formatting | Built-in **Batch Wise Student Report (UMS)** with 6-step sequential filtering, parent contact details, formatted printing, and CSV export. |
+| Book stock errors & late fine disputes | Real-time copy count tracking, automatic `overdueDays × fineRatePerDay` (`৳`) calculation, transparent payment history, and a live Admin Audit Log. |
+| Repetitive student questions at the library desk | Built-in **Bilingual AI Help Desk** (English, Bangla, Banglish) answering directly from live library records without requiring external paid API keys. |
 
 ---
 
-## 2. Institutional & Initial Data Identity
+## Part 2: Official University Identity & Preloaded Academic Data
 
-All institutional details in this system are grounded in verified data from **`https://library.pundrauniversity.ac.bd/`**:
+All institutional branding, academic structure, and core rosters are grounded in official Pundra University data:
 
-- **Library Name:** Pundra University Central Library (`PUB-LIB-01`)
-- **Campus Address:** Main Building, Rangpur Road, Baghopara, Gokul, Bogura-5800, Bangladesh
+- **University:** Pundra University of Science & Technology (PUB) — `https://pundrauniversity.ac.bd/`
+- **Library:** Pundra University Central Library (`PUB-LIB-01`) — `https://library.pundrauniversity.ac.bd/`
+- **Location:** Main Building, Rangpur Road, Baghopara, Gokul, Bogura-5800, Bangladesh
 - **Official Contact:** `library@pundrauniversity.edu.bd` · `+880 1313-377056`, `+880 1713-377076`
 - **Service Hours:** `09:00 AM – 05:00 PM`
-- **Library Administration:**
-  - **Md. Abdul Karim** — Assistant Librarian (`PUB-LIB-ADM-01`, `+880 1313-377056`)
-  - **Most. Rehena Khatun** — Administrator, Library Office (`+880 1571-786959`)
-  - **Support Staff:** Mst. Sweety Khatun & Mst. Shahinur Begum
-- **Primary Initial Member Account:**
-  - **Full Name:** Suraya Sharmin Moni Sinthia
-  - **Student / Member ID:** `0322310205101038`
-  - **Department:** `Department of CSE, PUB`
-  - **Semester:** `8th`
-  - **Current Session:** `Summer 26`
-  - **Email:** `suraya.sinthia@pundrauniversity.edu.bd`
-- **Bangladeshi Localization:** Currency in Taka (`৳`), Bangladeshi phone formats (`+880 1XXX-XXXXXX`), local payment channels (`bKash`, `Nagad`, `Rocket`, `Cash at Desk`, `Bank Transfer`), and authentic PUB academic departments (`CSE`, `BBA`, `Public Health`, `EEE`, `Law`, `English`, `Bangla`).
+- **Localization:** Bangladeshi Taka (`৳`), `+880` phone formatting, local payment methods (`bKash`, `Nagad`, `Rocket`, `Cash at Desk`, `Bank Transfer`).
+
+### Official 4 Faculties, 12 Departments, Streams & Batch Ranges
+
+| Faculty | Dean | Departments | Programs / Streams & Official Batches |
+| :--- | :--- | :--- | :--- |
+| **Faculty of Science & Engineering (`FSE`)** | Prof. Dr. Md. Rafiqul Ahsan | **CSE** (Head: Md. Habib Ehsanul Hoque)<br>**EEE** (Electrical & Electronic Engineering)<br>**CE** (Civil Engineering)<br>**MPH** (Public Health) | • **CSE / EEE / CE — 2 Streams each:**<br>&nbsp;&nbsp;– **HSC Stream:** `22nd Batch` to `29th Batch`<br>&nbsp;&nbsp;– **Diploma Stream:** `16th Batch` to `23rd Batch`<br>• **MPH:** `10th` to `15th Batch` |
+| **Faculty of Business Studies (`FBS`)** | Prof. Dr. Shahana Parvin | **BBA** (Business Administration) | • **BBA:** `22nd Batch` to `29th Batch`<br>• **MBA / EMBA / MBA (1 Year):** `10th` to `15th Batch` |
+| **Faculty of Humanities & Social Sciences (`FHSS`)** | Prof. Dr. Abdul Karim | **ENG** (English), **IS** (Islamic Studies), **EDU** (Education), **BNG** (Bangla), **JMS** (Journalism & Media Studies), **DS** (Development Studies) | Undergraduate (`B.A. (Hons.)`, `B.Ed.`, `BSS (Hons.)`) & Postgraduate (`M.A.`, `M.Ed.`) programs with official batches |
+| **Faculty of Law (`FL`)** | Prof. Dr. Mohammad Hossain | **LAW** (Law) | • **LL.B. (Hons.):** `11th` to `18th Batch`<br>• **LL.M.:** `6th` to `10th Batch` |
+
+### Preloaded Real Departmental Rosters
+- **Official CSE Department Faculty (20 Teachers):** Loaded with authentic University IDs (e.g., `30860176` Md. Habib Ehsanul Hoque, `48962374` Prof. Dr. Md. Rafiqul Ahsan, `66895024` Mst. Sahela Rahman, `01948833` M. Z. I. Juwel, etc.), Faculty Short Codes (`HEH`, `MRA`, `SR`, `MZI`, `MJ`, `MRK`, `IM`, etc.), designations, emails, phone numbers, office rooms (`NB-401`–`NB-404`), and status (`Active` / `On Leave`).
+- **Official B.Sc. in CSE (HSC) 22nd Batch — Section A, Spring-2023 (20 Students):** Loaded with exact 16-digit Student IDs (`0322310105101002` through `0322310205101062`), full names, student phone numbers, father's name & phone, and mother's name & phone.
 
 ---
 
-## 3. User Roles & Access Matrix
+## Part 3: User Roles, Separate Portals & Access Matrix
 
-The system has **two strictly separated user portals** accessed from a single smart login page:
+The application strictly separates **Admin** access from **Student & Teacher** access:
 
-| Capability | Library Administrator (`admin`) | Library Member (`member`) |
-| :--- | :---: | :---: |
-| Sign in via Email or Staff/Student ID | Yes (`library@pundrauniversity.edu.bd` / `PUB-LIB-ADM-01`) | Yes (`0322310205101038` / Email) |
-| View Analytics Dashboard & Charts | Yes (Institution-wide KPIs & Recharts) | Yes (Personal reading dashboard) |
-| View Real-Time Audit Log | Yes (Filterable & searchable) | No (Admin-only) |
-| Add / Edit / Delete Books, Categories, Journals, Theses | Yes | Read/Search only |
-| Issue, Return, Renew Books & Fulfill Holds | Yes (For any member) | Self-Borrow, Self-Renew, Place/Cancel Hold |
-| Register, Edit, Activate/Deactivate, Delete Members | Yes | View own profile only |
-| Send Auto-Generated Follow-Up Emails | Yes (From Admin mail to member's mail) | No |
-| Track Overdue Dues & Collect Fine Payments | Yes (`bKash`, `Nagad`, `Cash`, etc.) | View own dues & payment receipts |
-| Broadcast Library Announcements | Yes | Receive & mark as read |
-| Generate Institutional Reports (Print / PDF / DOCX / CSV) | Yes (5 report types) | Export own Digital Library Card (Print / PDF / DOCX) |
-| Use Bilingual AI Help Desk (Full Page + Synced Floating Modal) | — | Yes (Synced across portal) |
-| Browser Push Notifications | Yes | Yes |
-| Edit Library Rules, Policies & JSON Backup/Restore | Yes | No |
+- **User Portal URL (`/`):** Exclusively for **Students** and **Teachers** (Sign In + Admin OTP Verification & Password Setup). No Admin login option or demo credentials are shown here.
+- **Administrator Portal URL (`/admin`):** Dedicated sign-in portal for **Library Administrators** (Email + Password, plus one-time First-Run Admin Setup if no admin account exists yet).
+
+| Capability | Administrator (`/admin`) | Teacher (`/`) | Student (`/`) |
+| :--- | :---: | :---: | :---: |
+| Manage UMS Directory (Add Students/Teachers, Approve/Reject Accounts) | Yes | — | — |
+| Issue Single-Use Admin One-Time Passwords (OTPs) | Yes | — | — |
+| View & Search **e-Library** and **Digital Library** (Preview & Download) | Yes | Yes | Yes |
+| Upload New Digital Resources (e-Books, Notes, Theses, Research Papers) | Yes | Yes | — |
+| Delete Digital Resources | Yes | Own uploads | — |
+| **Academic Search** (Strict Cascading Multi-Filter Search) | Yes | Yes | Yes |
+| **Batch Wise Student Report (UMS)** + CSV Export + Print | Yes | Yes | — |
+| Physical Library Catalog CRUD (Books, Categories, Journals, Theses) | Yes | — | Read/Browse |
+| Physical Circulation Desk (Issue, Return, Renew, Hold Queue) | Yes | — | Self-Borrow / Renew / Hold |
+| Overdue Fines, Payment Settlement (`bKash`/`Nagad`/Cash) & Follow-Up Mail | Yes | — | View Own Dues & Receipts |
+| Institutional Reports (Print / PDF / DOCX / CSV) & Admin Audit Log | Yes | — | Digital Library Card Export |
+| Bilingual AI Help Desk (Full Page + Synced Floating Modal) | — | — | Yes |
+| Library Settings & JSON Backup/Restore | Yes | — | — |
 
 ---
 
-## 4. How the System Works (Plain-Language Architecture)
+## Part 4: Step-by-Step Authentication, Admin OTP & Strong Password Flow
 
-Think of the application as **4 connected layers working together**:
+Every authentication screen follows **strict sequential unlocking**—you cannot skip ahead to the next input until the current step is validly completed.
+
+### Flow 1: User Onboarding / Password Reset via Admin OTP (On `/`)
+1. **Admin Issues OTP:** From **UMS & Verification**, the Admin clicks **Issue OTP** next to any Student or Teacher (or enters their role + University ID in the OTP modal). The backend generates a secure random 8-character OTP (e.g., `AB3K-9M2P`), hashes it with `scrypt`, sets an expiration window (1–168 hours, default 24h), and displays the plain OTP once so the Admin can hand it to the user.
+2. **User Opens `OTP Verify` Tab (or clicks the amber "Have an Admin OTP?" action card):**
+   - **Step 1 — Role:** Choose **Student** or **Teacher** (unlocks Step 2).
+   - **Step 2 — University ID:** Enter official Student ID (e.g., `0322310105101042`) or Teacher ID (e.g., `30860176`) (unlocks Step 3).
+   - **Step 3 — Admin OTP + Verify:** Enter the OTP and click **Verify**. The server verifies the OTP against the hashed record (max 5 attempts, expiry check) and returns the verified UMS profile plus a short-lived signed setup token (unlocks Step 4).
+   - **Step 4 — New Password (Strong Password Required):** A live 5-rule strength meter checks:
+     - Minimum **8 characters**
+     - At least **1 Uppercase letter (`A-Z`)**
+     - At least **1 Lowercase letter (`a-z`)**
+     - At least **1 Number (`0-9`)**
+     - At least **1 Special character (`!@#$%^&*...`)**
+     Step 5 remains **locked** until all 5 rules pass!
+   - **Step 5 — Confirm Password:** Re-enter the exact same strong password. Clicking **Set New Password** consumes the OTP atomically on the server, hashes the new password with salted `scrypt`, marks the user `Verified`, and enables instant Sign In!
+
+### Flow 2: Standard Student / Teacher Sign In (On `/`)
+- **Step 1:** Select **Student** or **Teacher** → unlocks Step 2.
+- **Step 2:** Enter **University ID** → unlocks Step 3.
+- **Step 3:** Enter **Password** → unlocks **Sign In**.
+- On success, the server returns a signed HMAC-SHA256 `Bearer` token stored strictly in React memory (never persisted to `localStorage`).
+
+### Flow 3: Administrator Portal & First-Run Setup (On `/admin`)
+- **Sign In:** Step 1 (**Admin Email**) → Step 2 (**Password**) → **Sign In**.
+- **First-Time Admin Setup (only visible if no admin exists and no `ADMIN_INITIAL_PASSWORD` env var is set):** Step 1 (**Full Name**) → Step 2 (**Admin Email**) → Step 3 (**Strong Password** with live 5-rule checklist) → Step 4 (**Confirm Password**) → **Create Admin Account**. Locks permanently once claimed.
+
+---
+
+## Part 5: Complete Module-by-Module Feature Guide
+
+### 5A. Global Shell & Shared UI Experience
+- **Sapphire-Glass Auth Experience (`LoginPage.tsx`, `AdminLoginPage.tsx`):** Full-bleed photograph of the real Pundra University Central Library interior paired with a frosted sapphire-glass card, sliding animated mode tabs, warm-amber OTP action bar, and clear step badges (`1`, `2`, `3`...).
+- **Smooth Motion System (`motion/react`):** Silky expo-out transitions across auth tabs, auth-to-dashboard swaps, sidebar active spring indicator, page changes, and modals—while automatically honoring OS `prefers-reduced-motion`.
+- **Responsive Navigation (`Sidebar.tsx`, `TopBar.tsx`):** Collapsible desktop sidebar + mobile drawer tailored to each role, live unread notification counter, browser push notification bell, Quick Search trigger (`Ctrl+K` / `Cmd+K`), profile link, and sign-out confirmation.
+- **Global Quick Search (`QuickSearchModal.tsx`):** Instant spotlight search across Books, Journals, Theses, Categories, and (for Admins) Members.
+- **Browser Push Notifications (`PushNotificationContext.tsx`, `PushNotificationModal.tsx`):** Clean permission onboarding modal and live desktop/browser alerts for newly arriving library notifications.
+
+---
+
+### 5B. Administrator Console (18 Modules)
+
+1. **Dashboard (`DashboardPage.tsx`) + Real-Time Audit Log (`AdminAuditLogSection.tsx`)**
+   - 5 live KPI cards (Total Books & Copies, Active Members, Active Loans, Overdue Books & Accruing Fines, Fine Revenue in `৳`).
+   - Recharts interactive charts (Monthly Issued vs. Returned Trends, Catalog Distribution by Category).
+   - Overdue Alerts & Pending Hold Queue widgets.
+   - Live searchable, filterable **Admin Audit Log** tracking Circulation, Members, Catalog, Payments, Settings, and System actions.
+2. **e-Library (`DigitalRepositoryPage.tsx` — `e-library` scope)**
+   - Manage, search, filter, preview, upload, and download **e-Books, Academic Journals, Lecture Notes, and Course Materials** tagged by Faculty, Department, Program/Stream, Batch, and Year.
+3. **Digital Library (`DigitalRepositoryPage.tsx` — `digital-library` scope)**
+   - Institutional research archive for **Theses, Project Reports, and Research Papers** with author, supervisor, keywords, inline PDF/document preview, upload, and download tracking.
+4. **Academic Search (`AcademicSearchPage.tsx`)**
+   - Unified search across both e-Library and Digital Library using strict sequential academic filters (Faculty → Department → Program/Stream → Batch) plus keyword, resource type, and publication year filters.
+5. **Student Report (UMS) (`BatchStudentReportPage.tsx`)**
+   - Official **Batch Wise Student Report** with 6-step sequential cascading filters: **Faculty → Department → Program/Stream → Batch → Section → Status**.
+   - Displays Student ID, Student Name, Phone, Father's & Mother's Name/Phone, Batch/Session, and Status, with **CSV Export** and **Print Report**.
+6. **UMS & Verification (`UmsManagementPage.tsx`)**
+   - 4 organized tabs:
+     - **Registered Accounts:** Approve (`Verified`), set `Pending`, `Reject`, or **Issue/Reissue OTP** for any user.
+     - **UMS Students:** Searchable directory showing Student ID, Name, Email, Phone, Parents' Details (Father & Mother), Program/Batch/Section, Status, **Add UMS Student** (strict cascading modal), and 1-click **Issue OTP**.
+     - **UMS Teachers:** Searchable directory showing Teacher ID + Short Code (`HEH`, `MRA`, etc.), Name & Designation, Department & Office Room, Email, Phone, Status, **Add UMS Teacher**, and 1-click **Issue OTP**.
+     - **Academic Structure:** Visual overview of all 4 Faculties, 12 Departments, HSC/Diploma Streams, Programs, and official Batches.
+7. **Books (`BooksPage.tsx`)** — Full CRUD for physical book inventory with ISBN uniqueness validation, shelf numbers, total/available copy guards, filters, pagination, and CSV export.
+8. **Categories (`CategoriesPage.tsx`)** — Subject classifications (`CSE`, `LIT`, `HIS`, `BBA`, `SCI`, `LAW`) with shelf prefixes and live item counts.
+9. **Journals (`JournalsPage.tsx`)** — Physical academic periodicals CRUD with volume, issue, publisher, and category filters.
+10. **Theses (`ThesesPage.tsx`)** — Printed thesis register CRUD with researcher, supervisor, department, and sub-category filtering.
+11. **Issue & Return (`IssueReturnPage.tsx`)** — Circulation desk for issuing books (enforcing active status, max quota, stock, no duplicate active copies), returning books (auto-calculating overdue fines & creating `Pending` invoices), renewing loans (up to 2 times), and fulfilling/canceling Book Holds.
+12. **Members (`MembersPage.tsx` + `FollowUpMailModal.tsx`)** — Physical library member directory CRUD + 1-click **Auto-Generated Follow-Up Mail** (English & Bangla templates) pre-filled with active loans, overdue days, and unpaid fines (`mailto:` / Gmail / Copy Draft).
+13. **Due & Fines (`DueFinesPage.tsx`)** — Dedicated action board for overdue active loans and unpaid returned fines with live fine accrual, direct Collect Fine, and Follow-Up Mail triggers.
+14. **Payments (`PaymentsPage.tsx`)** — Financial ledger for `Pending` and `Paid` fine settlements via `bKash`, `Nagad`, `Rocket`, `Cash at Desk`, or `Bank Transfer` with reference codes and CSV export.
+15. **Notifications (`NotificationsPage.tsx`)** — Broadcast library-wide announcements and manage circulation alerts.
+16. **Reports (`ReportsPage.tsx` + `documentExporter.ts`)** — 5 institutional reports (Inventory Catalog, Active Circulation, Overdue & Dues, Member Directory, Fine Revenue) exportable as **Formatted Print**, **PDF (`.pdf`)**, **Word (`.docx`)**, and **CSV (`.csv`)**.
+17. **Admin Profile (`AdminProfilePage.tsx`)** — Librarian identity management and **Strong Password Rotation** (with live 5-rule password checklist).
+18. **Settings (`SettingsPage.tsx`)** — Library identity, loan duration, daily fine rate (`৳`), max books quota, notification preferences, and atomic **JSON Backup / Restore**.
+
+---
+
+### 5C. Teacher Portal (6 Modules — `TeacherPortalPage.tsx` + Shared Academic Modules)
+1. **Teacher Dashboard:** Personalized faculty summary showing department, designation, total accessible digital resources, own uploads, total student downloads, and quick action links.
+2. **e-Library:** Browse, preview, download, and **Upload** new e-Books, Journals, Lecture Notes, and Course Materials (and delete own uploads).
+3. **Digital Library:** Browse, preview, download, and **Upload** supervised Theses, Project Reports, and Research Papers.
+4. **Academic Search:** Strict sequential Faculty → Department → Program/Stream → Batch search across all digital library materials.
+5. **Student Report (UMS):** Run 6-step sequential Batch Wise Student Reports, view parent contacts, export CSV, and print official rosters.
+6. **Teacher Profile:** View UMS-verified faculty identity, University ID, Faculty, Department, Designation, Email, and Phone.
+
+---
+
+### 5D. Student / Member Portal (11 Modules — `MemberPortalPage.tsx` + Shared Academic Modules)
+1. **Dashboard:** Personalized welcome banner, 4 live reading stats (Active Borrowed, Overdue Count, Outstanding Dues `৳`, Active Holds), due-soon alerts, and quick shortcuts.
+2. **e-Library:** Browse, filter, preview inline, and download e-Books, Journals, Lecture Notes, and Course Materials.
+3. **Digital Library:** Browse, preview, and download Theses, Project Reports, and Research Papers.
+4. **Academic Search:** Sequential multi-filter search across all digital resources.
+5. **Library Catalog (Books, Journals & Theses):** Live physical availability, **Self-Borrow** (with policy confirmation modal), **Place Hold** when out of stock, and **Wishlist (Save to Reading List)**.
+6. **Borrowed Books & Holds:** Active loans with countdown/overdue indicators, self-service **Renew Loan**, and **Cancel Hold**.
+7. **Borrowing History:** Full chronological history of returned books and fine status.
+8. **Dues & Payments:** Accruing overdue fines, unpaid balances, and settled receipts (`bKash`/`Nagad`/Cash).
+9. **Notifications:** Personal circulation notifications and library announcements.
+10. **Bilingual AI Help Desk (`MemberHelpDesk.tsx` + `MemberHelpDeskFloatingModal.tsx`):**
+    - Accessible both as a full page and a **floating chat modal** synced via `MemberHelpDeskContext`.
+    - Understands **English, Bangla (বাংলা), and Banglish** and queries live library records directly with zero external API key required.
+11. **Student Profile & Digital Library Card:** Verified UMS student profile, borrowing quota progress bar, and styled **Digital Library Member Card** exportable via **Print**, **PDF**, and **Word (`.docx`)**.
+
+---
+
+## Part 6: End-to-End Real-World User Walkthroughs
+
+### Walkthrough 1: Onboarding a CSE 22nd Batch Student via Admin OTP
+1. Admin visits `/admin`, signs in, and opens **UMS & Verification → UMS Students**.
+2. Admin searches `0322310105101042` (*Md. Ahsanur Rahaman*, CSE HSC 22nd Batch, Section A) and clicks **Issue OTP**.
+3. The server generates a single-use OTP (e.g., `K7M4-P9Q2`) valid for 24 hours; Admin copies and shares it with the student.
+4. The student opens `/`, clicks **OTP Verify** (or the amber **"Have an Admin OTP?"** card), selects **Student**, enters `0322310105101042`, enters the OTP, and clicks **Verify**.
+5. Their verified UMS profile appears and unlocks **Step 4: New Password**. The student enters a strong password (e.g., `Pundra@2026`), watches all 5 checklist rules turn green, confirms it in Step 5, and clicks **Set New Password**.
+6. The student clicks **Go to Sign In**, signs in with `Student` + `0322310105101042` + their new password, and enters the Student Portal immediately!
+
+### Walkthrough 2: Teacher Uploads Lecture Notes & Exports CSE 22nd Batch Roster
+1. A CSE teacher (e.g., `30860176` — *Md. Habib Ehsanul Hoque*) activates their account via Admin OTP and signs in on `/`.
+2. In **e-Library**, they click **Upload Resource**, sequentially choose `FSE → CSE → B.Sc. in CSE (HSC) → 22nd Batch`, attach a PDF lecture note, and publish it. Students can preview and download it right away.
+3. Next, the teacher opens **Student Report (UMS)**, selects `FSE → CSE → B.Sc. in CSE (HSC) → 22nd Batch → Section A → Active`, clicks **Search**, views all 20 official Spring-2023 students with guardian phone numbers, and clicks **Export CSV** or **Print Report**.
+
+### Walkthrough 3: Physical Book Circulation, Overdue Follow-Up & Fine Settlement
+1. A student borrows a book from **Library Catalog** (or Admin issues it on **Issue & Return**). Stock decrements automatically, due date is calculated (`+14 days`), notifications fire, and Admin's **Audit Log** updates live.
+2. If a book passes its due date, late fines accrue automatically (`overdueDays × ৳20/day`). Admin clicks **Follow-Up Mail** on **Due & Fines** or **Members** to launch a pre-filled English or Bangla reminder email.
+3. When the book is returned, stock increments and a `Pending` invoice appears in **Payments**. Admin records settlement via `bKash`/`Nagad`/`Cash` with a transaction reference, updating Dashboard Revenue and the student's **Dues & Payments** instantly.
+
+---
+
+## Part 7: System Architecture (How Everything Connects)
+
+The application uses a **Full-Stack Hybrid Architecture**:
 
 ```text
-[1. USER SCREENS (React + Tailwind CSS)]
-    Admin Console (13 Pages)   |   Member Portal (8 Tabs + Floating AI)
-                \              |              /
-                 ▼             ▼             ▼
-[2. APPLICATION BRAIN (3 React Contexts)]
-    • LibraryContext          → Validates all rules, computes fines, manages auth & CRUD
-    • MemberHelpDeskContext   → Keeps AI chat synced between full page & floating modal
-    • PushNotificationContext → Shows permission modal & triggers live desktop alerts
-                |                              |
-                ▼                              ▼
-[3. SMART ENGINES (Utilities)]        [4. CLOUD DATABASE (Firebase)]
-    • Bilingual AI Help Desk Engine       • Anonymous Firebase Authentication
-    • Print / PDF / DOCX / CSV Exporter   • 11 Live Firestore Collections (onSnapshot)
-    • Follow-Up Mail Draft Builder        • Atomic Write Batches (Zero Partial Updates)
-    • Web Push Notification Wrapper       • Auto-Migration (normalizeDatabase)
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                     REACT 19 + TAILWIND v4 + MOTION UI                       │
+│   Public Auth:  / (Student & Teacher)   |   /admin (Admin Portal)            │
+│   Portals:      Admin (18 Views)  |  Teacher (6 Views)  |  Student (11 Views)│
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │
+            ┌───────────────────────────┴───────────────────────────┐
+            ▼                                                       ▼
+┌──────────────────────────────────────────┐ ┌─────────────────────────────────┐
+│  EXPRESS API BACKEND (Node.js + TSX)     │ │  FIREBASE REAL-TIME SYNC        │
+│  • /api/auth/*      (Auth, OTP, Setup)   │ │  • src/lib/firebase.ts          │
+│  • /api/ums/*       (Taxonomy, Directory,│ │  • src/services/firestoreSync.ts│
+│                      Student Reports)    │ │  • 11 Live Firestore Collections│
+│  • /api/resources/* (e-Library, Digital  │ │  • Atomic writeBatch updates    │
+│                      Uploads & Downloads)│ │  • Physical Books, Loans, Fines,│
+│                                          │ │    Holds, Wishlists, Audit Log  │
+│  [Node SQLite — data/pub_library.sqlite] │ └─────────────────────────────────┘
+│  [Local File Uploads — uploads/]         │
+└──────────────────────────────────────────┘
 ```
 
-### Why Real-Time Sync Feels Instant ("Optimistic + Atomic" Pattern)
-1. Suppose the Admin issues a book to Suraya (`0322310205101038`).
-2. `LibraryContext` immediately checks every rule (Is the member `Active`? Does the book have `availableCopies > 0`? Is she under the 5-book quota? Does she already have a copy of this exact book?).
-3. If valid, the UI updates instantly **and** fires a single **Firestore `writeBatch`** that saves 4 changes together:
-   - Updates `books/{bookId}` (`availableCopies - 1`)
-   - Creates `loans/{loanId}` (`status: 'Issued'`, due date = today + 14 days)
-   - Creates `notifications/{notifId}` (notifying the member & admin)
-   - Creates `notifications/aud-{id}` (recording the Admin Audit Log entry)
-4. Because every open browser listens to Firestore with `onSnapshot()`, if the Member Portal is open on another laptop or phone, the book appears in **Borrowed Books**, the notification bell updates, a **Push Notification** pops up, and the **AI Help Desk** immediately knows about the new book!
+- **Auth & Academic Repository Layer (`Express + SQLite`):** Manages authoritative UMS records (Faculties, Departments, Streams/Programs, Batches, Teachers, Students), scrypt password & OTP hashing, HMAC-signed Bearer tokens, role-based API middleware, file uploads (`multer`), and safe document downloads.
+- **Physical Library Circulation Layer (`Firebase Cloud Firestore`):** Powers instant cross-device synchronization for physical books, loans, holds, wishlists, payments, notifications, settings, and the Admin Audit Log.
 
 ---
 
-## 5. Detailed Guide to Every Module & Feature
+## Part 8: Complete Database Design (SQLite + Firestore)
 
-### Part A: Global & Shared System Features
+### A. Relational SQL Database (`server/schema.sql` — 9 Tables)
 
-#### 1. Unified Login Page (`LoginPage.tsx`)
-- **What it does:** Entry gateway for both Admins and Members.
-- **Features:**
-  - Single input accepts **Member/Student ID** (`0322310205101038`), **Admin Staff ID** (`PUB-LIB-ADM-01`), or **Email Address**.
-  - Password visibility toggle (show/hide eye icon).
-  - One-click **Demo Account Autofill** buttons for Admin and active Member testing.
-  - Displays official PUB campus info (`Pundra University of Science & Technology · Gokul, Bogura`), office hours (`09:00 AM – 05:00 PM`), and portal URL (`library.pundrauniversity.ac.bd`).
-- **Safety rules:** Blocks `Inactive` member accounts from logging in; preserves backward compatibility with legacy admin emails during migration.
+| # | Table | Purpose & Key Columns |
+| :-: | :--- | :--- |
+| 1 | `faculties` | Official PUB faculties (`id`, `code`, `name`, `dean_name`) |
+| 2 | `departments` | 12 official departments linked via `faculty_id` (`code`, `name`, `head_name`) |
+| 3 | `programs` | Programs & streams (`HSC`, `Diploma`, `Regular`) linked via `department_id` |
+| 4 | `batches` | Official batch ranges (`batch_name`, `intake_session`, `admission_year`) linked via `program_id` |
+| 5 | `ums_teachers` | Faculty directory (`teacher_id`, `short_code`, `full_name`, `department_id`, `designation`, `email`, `phone`, `office`, `status`) |
+| 6 | `ums_students` | Student directory (`student_id`, `full_name`, `phone`, `father_name`, `father_phone`, `mother_name`, `mother_phone`, `email`, `program_id`, `batch_id`, `section`, `status`) |
+| 7 | `users` | Activated login accounts (`role`, `university_id`, `full_name`, `email`, `password_hash`, `verification_status`, `ums_matched`, academic FKs) |
+| 8 | `one_time_passwords` | Single-use hashed Admin OTPs (`role`, `university_id`, `otp_hash`, `issued_by`, `attempts`, `max_attempts`, `expires_at`, `used_at`) |
+| 9 | `digital_resources` | e-Library & Digital Library files (`library_type`, `resource_type`, `title`, `author`, `supervisor`, `keywords`, academic FKs, `stored_file_name`, `download_count`) |
 
-#### 2. Navigation Shell (`Sidebar.tsx`, `TopBar.tsx`) & Global Quick Search (`QuickSearchModal.tsx`)
-- **What it does:** Keeps navigation fast across desktop and mobile devices.
-- **Features:**
-  - Collapsible desktop sidebar + mobile slide-over drawer.
-  - TopBar shows current page title, **Quick Search trigger (`Ctrl+K` / `Cmd+K`)**, **Push Notification toggle**, **Unread Notifications badge**, **Profile quick-link**, and **Sign Out** (with confirmation dialog).
-  - Pressing `Ctrl+K` opens an instant spotlight search modal across Books, Journals, Theses, Categories, and (for Admins) Members. Clicking any result jumps directly to that module.
-
-#### 3. Browser Push Notification System (`PushNotificationContext.tsx`, `PushNotificationModal.tsx`, `pushNotifications.ts`)
-- **What it does:** Delivers real-time OS/browser alerts for circulation events, overdue warnings, and announcements.
-- **How it works:**
-  - Opens a clean, informative **Allow Push Notifications Modal** explaining what alerts the user will receive (book issuances, due reminders, overdue alerts, announcements) before invoking the browser's `Notification.requestPermission()` API.
-  - Once allowed, watches the live Firestore `notifications` feed and triggers native browser notifications for newly arriving events relevant to the signed-in role/member.
-  - Includes a **Send Test Alert** button and clear status indicators (`Enabled`, `Blocked in Browser`, `Not Supported`).
+### B. Firebase Cloud Firestore Collections (11 Collections)
+`categories`, `books`, `journals`, `theses`, `members`, `loans`, `reservations`, `wishlists`, `payments`, `notifications` (including `aud-` partitioned Admin Audit Logs), and `settings` (`library`).
 
 ---
 
-### Part B: Admin Console — All 13 Modules Explained
+## Part 9: Security Architecture & Safeguards
 
-#### Module 1: Admin Dashboard & Real-Time Audit Log (`DashboardPage.tsx`, `AdminAuditLogSection.tsx`)
-- **Purpose:** Executive control center showing real-time library health, visual analytics, urgent actions, and live staff/system accountability.
-- **Key Features:**
-  - **5 Live KPI Cards:** Total Books & Copies, Active Members, Currently Issued Loans, Overdue Books & Accruing Fines, and Total Settled Fine Revenue (`৳`). Clicking cards navigates directly to their management pages.
-  - **Interactive Charts (Recharts):**
-    - *Monthly Circulation Trend:* Compares Books Issued vs. Books Returned across months.
-    - *Catalog by Category:* Visual breakdown of titles/copies across CSE, LIT, HIS, BBA, SCI, and LAW.
-  - **Overdue Alerts & Pending Hold Queue Panels:** Surfaces urgent overdue borrowers and active book reservations right on the dashboard.
-  - **Real-Time Admin Audit Log (`AdminAuditLogSection.tsx`):**
-    - Live-streaming timeline of critical library events grouped into 6 categories: **Circulation**, **Members**, **Catalog**, **Payments**, **Settings**, and **System**.
-    - Instant text search (by book, member, admin name, or reference code) + category filter tabs + live event counter.
-    - Displays actor name, role badge (`Admin` / `Member` / `System`), exact timestamp, entity tag (e.g., `0322310205101038`, `PAY-90412`), and full action description.
-- **Connected to:** Pulls live data from `books`, `members`, `loans`, `reservations`, `payments`, `categories`, and `notifications` (audit logs).
-
-#### Module 2: Books Catalog Management (`BooksPage.tsx`)
-- **Purpose:** Complete inventory management for printed & reference books.
-- **Key Features:**
-  - Add, Edit, and Delete books with Title, Author, ISBN, Category, Publisher, Publication Year, Shelf Number, Total Copies, and Available Copies.
-  - Real-time search (title, author, ISBN, shelf), Category dropdown filter, Availability filter (`All`, `Available`, `Checked Out`), pagination, and CSV export.
-- **Safety Rules:**
-  - Blocks duplicate ISBNs.
-  - Ensures `availableCopies` never exceeds `totalCopies` and never drops below the number of copies currently issued.
-  - Blocks deleting a book that has active issued loans.
-- **Connected to:** `Categories` (dropdown), `Issue & Return` (stock changes), `Member Catalog` (live availability), `Reports`, `AI Help Desk`, and `Audit Log`.
-
-#### Module 3: Categories Management (`CategoriesPage.tsx`)
-- **Purpose:** Organizes the library into academic subject classifications with shelf prefixes (`CSE`, `LIT`, `HIS`, `BBA`, `SCI`, `LAW`).
-- **Key Features:** Create, edit, and delete categories; shows live count of books and journals belonging to each category.
-- **Safety Rules:** Prevents duplicate category names; warns/protects linked catalog items.
-- **Connected to:** `Books`, `Journals`, `Dashboard` charts, and `Reports`.
-
-#### Module 4: Academic Journals (`JournalsPage.tsx`)
-- **Purpose:** Maintains university research publications and periodicals (e.g., *Journal of Pundra University of Science and Technology*).
-- **Key Features:** Full CRUD with Title, Author/Editorial Board, Publisher, Volume, Issue, Publication Year, and Category, plus search, category filter, and pagination.
-- **Connected to:** `Categories`, `Member Catalog` (Journals tab), `Quick Search`, and `AI Help Desk`.
-
-#### Module 5: Research Theses Archive (`ThesesPage.tsx`)
-- **Purpose:** Digital index of undergraduate/postgraduate research and final-year defense theses from PUB departments.
-- **Key Features:** Full CRUD with Thesis Title, Researcher Name, Supervisor, Department, Sub-Category, and Publication Year, plus search and department filtering.
-- **Connected to:** `Member Catalog` (Theses tab), `Quick Search`, and `AI Help Desk`.
-
-#### Module 6: Issue & Return — Circulation Desk (`IssueReturnPage.tsx`)
-- **Purpose:** The operational heart of the library where physical book check-outs, check-ins, renewals, and reservations are processed.
-- **Key Features:**
-  - **Issue New Book Modal:** Select an active member and an available book; preview calculated due date (`today + borrowingDurationDays`) and confirm.
-  - **Active Loans & Returned History Tabs:** Filter by status (`Issued`, `Overdue`, `Returned`), search by member name/ID or book title.
-  - **Return (Check-In) Flow:** Shows confirmation dialog with exact overdue days and calculated fine (`৳`). Returning a book restores stock (`availableCopies + 1`) and automatically generates a `Pending` payment record if overdue.
-  - **Renew Loan:** Extends due date by another full loan cycle (up to 2 renewals per loan; blocked if already overdue).
-  - **Book Holds (Reservation Queue) Tab:** Lists all members waiting for unavailable books. Once a copy returns, Admin clicks **Fulfill Hold** to convert the reservation directly into an active loan in one atomic step, or **Cancel Hold**.
-- **Safety Rules:** Blocks inactive members, blocks members who reached `maxBooksPerMember`, blocks issuing 0-copy books, and blocks issuing two copies of the same book simultaneously to the same member.
-- **Connected to:** `Books`, `Members`, `Due & Fines`, `Payments`, `Notifications`, `Push Alerts`, `Member Portal`, and `Audit Log`.
-
-#### Module 7: Members Directory & Follow-Up Mail (`MembersPage.tsx`, `FollowUpMailModal.tsx`)
-- **Purpose:** Registers and manages all library members, their academic metadata, login credentials, and direct email follow-ups.
-- **Key Features:**
-  - **Full Member CRUD:** Manage Full Name, Member/Student ID (e.g., `0322310205101038`), Department (`Department of CSE, PUB`), **Semester** (`8th`), **Current Session** (`Summer 26`), Email, Phone, Registration Date, Status (`Active`/`Inactive`), and Login Password (with 1-click Auto-Generate and show/hide toggle).
-  - **Member Profile Inspector Modal:** Shows complete academic/contact info, live borrowing quota usage, portal login credentials (admin-only reveal), active/past loans, and fine payment history.
-  - **Activate / Deactivate & Delete Controls:** Safely toggle membership status (with confirmation) or remove members who have no active loans.
-  - **CSV Export:** Exports filtered directory including Semester and Current Session columns.
-  - **Auto-Generated Follow-Up Mail (`FollowUpMailModal.tsx`):**
-    - Click the mail icon on any member row (or inside their profile modal).
-    - Automatically pulls all of that member's active borrowed books, overdue days, due dates, unpaid fines (`৳`), and PUB Library contact/librarian signature.
-    - Supports switching between **English** and **Bangla (বাংলা)** professional email templates and editing Subject/Body live before sending.
-    - Offers 3 zero-friction delivery actions: **Open in Default Mail App (`mailto:`)**, **Open in Gmail Web Compose**, and **Copy Email Draft**—automatically logging the follow-up in the Admin Audit Log.
-- **Connected to:** `LoginPage` (credentials), `Issue & Return`, `Due & Fines`, `Payments`, `Member Portal`, `Reports`, and `Audit Log`.
-
-#### Module 8: Due & Overdue Fines (`DueFinesPage.tsx`)
-- **Purpose:** Focused action board for recovering overdue books and collecting unpaid fines.
-- **Key Features:**
-  - Displays two clear sections: **Currently Overdue Active Loans** (showing live accruing fine per day) and **Unpaid Fines on Returned Books**.
-  - Quick KPI summary of total overdue books, live accruing dues (`৳`), and unpaid finalized fines (`৳`).
-  - Direct **Collect Fine** button and **Send Follow-Up Mail** button on each row.
-- **Connected to:** `Loans`, `Payments`, `FollowUpMailModal`, `Settings` (daily fine rate), and `Notifications`.
-
-#### Module 9: Payments & Fine Settlement (`PaymentsPage.tsx`)
-- **Purpose:** Financial ledger for all library fine invoices and collections in Bangladeshi Taka (`৳`).
-- **Key Features:**
-  - Lists all `Pending` and `Paid` fine entries with Member, Book, Amount (`৳`), Reference Code (`INV-...` / `PAY-...`), Payment Method, and Date.
-  - **Settle Payment Modal:** Choose Bangladeshi payment method (`bKash`, `Nagad`, `Rocket`, `Cash at Desk`, `Bank Transfer`), enter/auto-fill transaction reference code, and mark as `Paid`.
-  - Summary KPIs (Total Collected, Pending Receivables, Settled Count), search/status filter, and CSV export.
-- **Connected to:** `Loans` (marks `finePaid = true`), `Due & Fines`, `Dashboard` Revenue KPI, `Member Portal` (Dues & Payments), `Reports`, and `Audit Log`.
-
-#### Module 10: Notifications Center (`NotificationsPage.tsx`)
-- **Purpose:** Central inbox for circulation alerts and broadcast announcements.
-- **Key Features:**
-  - **Broadcast Announcement Form:** Admin writes a title and message that immediately goes out to all library members (appearing in their Notifications tab and firing Browser Push Notifications).
-  - Filter by `All` / `Unread` and by type (`Overdue`, `Deadline`, `Fine`, `Issue`, `Return`, `Renewal`, `Reservation`, `Announcement`).
-  - Mark individual items or all items as read, or delete old notifications.
-- **Connected to:** `TopBar` badge, `PushNotificationContext`, and `Member Portal` Notifications.
-
-#### Module 11: Reports & Document Export (`ReportsPage.tsx`, `documentExporter.ts`)
-- **Purpose:** Produces official, presentation-ready Pundra University Central Library documents.
-- **5 Built-In Institutional Reports:**
-  1. **Inventory Catalog Report** (All books, ISBNs, categories, shelves, total vs. available copies)
-  2. **Active Circulation Report** (All currently issued books, borrowers, issue/due dates, overdue status)
-  3. **Overdue & Dues Report** (Overdue loans & unpaid fines with total receivables in `৳`)
-  4. **Member Directory Report** (Registered members, IDs, departments, status, active loans, dues)
-  5. **Fine Revenue Report** (Settled & pending fine transactions, methods, references, totals)
-- **4 Export Formats on Every Report:**
-  - **Print:** Injects a clean, isolated A4 print sheet with PUB Central Library header, summary metrics, formatted table, and Chief Librarian signature footer (no blocked popup windows).
-  - **PDF (`.pdf`):** Branded multi-page A4 document generated via `jsPDF` + `jspdf-autotable`.
-  - **Word (`.docx`):** Fully editable Microsoft Word document generated via `docx` with styled headers, KPI table, and data grid.
-  - **CSV (`.csv`):** Spreadsheet-ready raw export.
-
-#### Module 12: Admin Profile (`AdminProfilePage.tsx`)
-- **Purpose:** Executive librarian identity & security console separate from institutional library settings.
-- **Key Features:**
-  - Displays executive dark-slate identity banner for **Md. Abdul Karim (`PUB-LIB-ADM-01`, Assistant Librarian)** with 4 quick oversight metrics.
-  - Edit Administrator Name, Staff ID, Designation, Sign-in Email, Direct Phone, Office Location, Service Start Date, and Mandate/Bio.
-  - **Independent Admin Password Rotation** (verifies current password before updating).
-  - Displays Administrator Authority Scope, Active Library Policy Snapshot, and Recent System Activity.
-
-#### Module 13: Settings & Data Backup (`SettingsPage.tsx`)
-- **Purpose:** Global configuration of library identity, circulation policy, notifications, and database disaster recovery.
-- **Key Features:**
-  - **Library Information:** Library Name, Code, Contact Phone, Desk Email, Campus Address, plus an official reference card showing `https://library.pundrauniversity.ac.bd/`, hours (`09:00 AM – 05:00 PM`), and Library Office staff.
-  - **Borrowing & Fine Rules:** Loan Period (days), Fine per Day (`৳`), Max Active Books per Member, Currency Symbol (`৳`).
-  - **Notification Preferences:** Toggle Issue/Return Alerts, Email/SMS channel flags, and Reminder Days Before Due.
-  - **Data Backup & Recovery:**
-    - **Export JSON Backup:** Downloads a complete snapshot of the entire Firestore database.
-    - **Restore from JSON:** Uploads a previously exported `.json` backup and replaces Firestore atomically (with confirmation).
-    - **Restore Demo Data:** Resets database to the clean authentic PUB Central Library seed dataset.
-    - **Clear All Data:** Wipes all records cleanly (protected by confirmation dialog).
+- **Separate Admin Entry Route:** Administrators sign in exclusively at `/admin`; the standard `/` portal contains zero Admin controls or demo credentials.
+- **Single-Use Hashed Admin OTPs:** OTPs are hashed with salted `scrypt` before storage, capped at 5 verification attempts, time-limited, and consumed atomically when a new password is set.
+- **Strict Strong Password Enforcement (Client + Server):** Both frontend checklists and backend Zod validators reject any new password that is shorter than 8 characters or missing an uppercase letter, lowercase letter, number, or special character.
+- **Memory-Only Bearer Sessions:** HMAC-SHA256 signed session tokens are stored exclusively in React memory (never in `localStorage` or `sessionStorage`) and verified on every protected Express route via `requireAuth` and `requireRoles(...)`.
+- **Parameterized SQL & Safe File Handling:** All SQLite queries use prepared statements (zero SQL string concatenation). Uploaded files are validated by extension and MIME type, renamed to random UUIDs, and verified with `path.resolve` boundary confinement before download.
+- **Zero Hardcoded Secrets:** Environment secrets (`SESSION_SECRET`, `ADMIN_INITIAL_PASSWORD`, `ADMIN_EMAIL`) are read exclusively from server `process.env` with safe first-run admin claim support.
 
 ---
 
-### Part C: Member Self-Service Portal — All 8 Modules Explained (`MemberPortalPage.tsx`)
+## Part 10: Presentation & Defense Q&A Cheat Sheet
 
-#### Tab 1: My Dashboard
-- Personalized welcome banner for the logged-in student (e.g., *Suraya Sharmin Moni Sinthia*).
-- 4 personal KPI cards: **Active Borrowed** (with remaining quota), **Overdue Books**, **Outstanding Dues (`৳`)**, and **Active Holds**.
-- Quick due-soon reminders, saved reading list preview, and 1-click navigation to Catalog, Borrowed Books, Dues, and AI Help Desk.
+**Q1. Why are Admin login and Student/Teacher login on separate URLs (`/` and `/admin`)?**  
+> Separating `/admin` from `/` reduces exposure of administrative controls on public student devices and enforces strict portal-scoped role checks on `/api/auth/login`, so an Admin cannot accidentally sign in through the user form and Students/Teachers cannot sign in through `/admin`.
 
-#### Tab 2: Library Catalog (Books, Journals & Theses)
-- Sub-tabs to explore **Books**, **Journals**, and **Theses** with live search and category filters.
-- On any book card:
-  - **Borrow Book** (when `availableCopies > 0`): Opens a confirmation warning dialog showing the exact due date (`+14 days`) and daily late fine (`৳20/day`). Confirming immediately issues the book in Firestore!
-  - **Place Hold** (when `availableCopies === 0`): Adds the member to the reservation queue.
-  - **Save / Heart (Wishlist)**: Saves or removes the book from the member's personal Reading List (`wishlists/{memberId}`).
+**Q2. How does the Admin One-Time Password (OTP) onboarding prevent unauthorized accounts?**  
+> Users cannot freely self-register with arbitrary IDs. An Admin verifies the person's identity in UMS and issues a single-use, expiring OTP (hashed in SQLite with `scrypt`). The user must match their exact Role, University ID, and OTP (max 5 tries) before unlocking the Strong Password setup form.
 
-#### Tab 3: Borrowed Books & Holds
-- Lists all currently borrowed books with issue date, due date, days remaining or overdue badge, and renewal count.
-- **Self-Renew Button:** Extends the due date by another loan cycle (up to 2 renewals per loan; automatically disabled if the book is already overdue).
-- **Active Holds Section:** Shows queued reservations with option to **Cancel Hold**.
+**Q3. How is the Strong Password policy enforced?**  
+> Both the UI (live 5-rule strength checklist that keeps Confirm Password locked until satisfied) and the Express backend (`strongPasswordSchema` via Zod on `/api/auth/otp/complete-setup` and `/api/auth/setup-admin`) enforce at least 8 characters including uppercase, lowercase, number, and special character.
 
-#### Tab 4: Borrowing History
-- Complete chronological archive of all books the member has returned, including issue date, return date, and whether any late fine was assessed/paid.
+**Q4. How do HSC and Diploma streams work for CSE, EEE, and CE?**  
+> The `programs` table includes a constrained `stream` column (`HSC`, `Diploma`, `Regular`). CSE, EEE, and CE each define two distinct programs (`HSC` with Batches 22–29 and `Diploma` with Batches 16–23), and every filter dropdown cascades strictly from Faculty → Department → Program/Stream → Batch.
 
-#### Tab 5: Dues & Payments
-- Clear financial breakdown: **Live Accruing Overdue Fines**, **Unpaid Finalized Fines**, and **Settled Payment History** (showing `bKash`/`Nagad`/Cash method and reference code).
+**Q5. Why does the system use both SQLite (Express) and Firebase Firestore?**  
+> Express + SQLite enforces strict relational integrity (foreign keys, unique constraints, scrypt hashing, OTP lifecycle, secure file uploads/downloads) for UMS, Authentication, e-Library, and Digital Repository, while Firebase Cloud Firestore powers real-time cross-device updates for physical circulation, holds, fines, push alerts, and the live Audit Log.
 
-#### Tab 6: Notifications
-- Personal feed of circulation alerts (book borrowed, returned, renewed, due soon, overdue fine, hold fulfilled) and library-wide announcements, with unread badge, filter, and **Mark All Read**.
-
-#### Tab 7: Bilingual AI Help Desk — Full Page + Synced Floating Modal (`MemberHelpDesk.tsx`, `MemberHelpDeskFloatingModal.tsx`, `MemberHelpDeskContext.tsx`, `memberHelpDeskEngine.ts`)
-- **How it works:**
-  - Accessible both from the sidebar (**AI Help Desk** tab) AND via a **floating glowing button** at the bottom-right corner on every other Member Portal tab.
-  - Both the full page and the floating modal read/write from the **exact same `MemberHelpDeskContext` state** (persisted in `sessionStorage` per member)—so a conversation started in the modal continues seamlessly on the full page and vice versa!
-  - Requires **zero external AI API keys**—it runs a fast, deterministic natural-language intent & catalog search engine directly over the live Firestore database in real time.
-- **What members can ask (in English, Bangla, or Banglish):**
-  - *"আমার বর্তমানে কোন বই borrow করা আছে আর কবে ফেরত দিতে হবে?"*
-  - *"Do I have any overdue books or unpaid fines?"*
-  - *"How do I borrow, renew, or place a hold on a book?"*
-  - *"Designing Data-Intensive Applications বইটা কি available আছে?"*
-  - *"লাইব্রেরি কখন খোলা থাকে আর কন্টাক্ট নম্বর কী?"*
-  - *"Show my profile, holds, reading list, journals, or theses."*
-- Every answer includes **clickable navigation action chips** (e.g., *Open Borrowed Books*, *Browse Catalog*, *View Dues & Payments*).
-
-#### Tab 8: Member Profile & Digital Library Card
-- **Reader Identity Card:** Shows Full Name, Department (`Department of CSE, PUB`), Semester (`8th`), Current Session (`Summer 26`), Email, Phone, and a visual **Borrowing Allowance Progress Bar**.
-- **Interactive Digital Library Member Card:** Styled emerald-teal card displaying Library Name (`Pundra University Central Library`), Library Code (`PUB-LIB-01`), Official Member/Student ID (`0322310205101038`), Name, Department, Semester, Session, Registration Date, and Verified Status.
-- **One-Click Card Exports:** **Print Card**, **Download PDF**, and **Download Word (`.docx`)**—each formatted with the card graphic, complete academic/membership table, borrowing policy, and librarian verification signature.
-
----
-
-## 6. End-to-End Real-World Walkthrough Scenarios
-
-### Scenario 1: A Student Borrows a Book from Home
-1. **Suraya** signs in with ID `0322310205101038` and password `member123`.
-2. She opens **Library Catalog**, searches for *"Clean Architecture"*, and sees `3 / 4 copies available` on Shelf `CS-112`.
-3. She clicks **Borrow**, confirms the 14-day return policy in the modal.
-4. **What happens automatically in Firestore:**
-   - Book copies update from `3` → `2`.
-   - New loan created with due date = `+14 days`.
-   - Notification sent to both Suraya and the Admin.
-   - Admin's **Dashboard Audit Log** immediately displays: *"Book Issued — Suraya Sharmin Moni Sinthia (0322310205101038)"*.
-   - Browser Push Notification fires if enabled.
-
-### Scenario 2: An Overdue Book Follow-Up & Fine Settlement
-1. A book borrowed by a member passes its due date by 6 days.
-2. Live fine automatically calculates as `6 × ৳20 = ৳120.00` across **Dashboard**, **Due & Fines**, **Members**, **Member Portal**, and **AI Help Desk**.
-3. Admin opens **Due & Fines** (or **Members**) and clicks **Follow-Up Mail**.
-4. `FollowUpMailModal` auto-generates a polite notice listing the exact overdue book, 6 overdue days, due date, and `৳120.00` accrued fine, addressed to the member's registered email. Admin clicks **Send via Mail App** (or **Gmail**), and an audit log entry is recorded.
-5. When the member brings the book to the desk, Admin clicks **Return** on **Issue & Return** → stock increases by 1 and a `Pending` payment invoice of `৳120.00` is created in **Payments**.
-6. Member pays via **bKash**; Admin clicks **Collect Fine**, selects `bKash`, enters the transaction reference, and confirms → invoice becomes `Paid`, Dashboard Revenue increases by `৳120.00`, Member's **Dues & Payments** shows `Paid`, and **Audit Log** records *"Fine Payment Settled"*.
-
-### Scenario 3: Out-of-Stock Hold Queue
-1. All copies of *"The Silk Roads"* are checked out (`0 / 2 available`).
-2. **Mehedi Hasan** clicks **Place Hold** in the Member Catalog.
-3. His hold appears live in Admin's **Dashboard** and **Issue & Return → Book Holds**.
-4. When the previous borrower returns *"The Silk Roads"*, copies become `1 / 2`.
-5. Admin clicks **Fulfill Hold** next to Mehedi's request → the reservation marks `Fulfilled`, a new `Issued` loan is created for Mehedi, copies drop back to `0 / 2`, and Mehedi receives a live notification.
-
----
-
-## 7. Complete Database Schema (11 Firestore Collections)
-
-| # | Collection | Document Structure (Key Fields) | Links To |
-| :-: | :--- | :--- | :--- |
-| 1 | `categories` | `id`, `name`, `description`, `shelfPrefix`, `createdAt` | `books`, `journals` |
-| 2 | `books` | `id`, `title`, `author`, `isbn`, `categoryId`, `publisher`, `publicationYear`, `totalCopies`, `availableCopies`, `shelfNumber`, `createdAt` | `categories`, `loans`, `reservations`, `wishlists` |
-| 3 | `journals` | `id`, `title`, `author`, `publisher`, `volume`, `issue`, `publicationYear`, `categoryId`, `createdAt` | `categories` |
-| 4 | `theses` | `id`, `title`, `researcher`, `supervisor`, `department`, `publicationYear`, `subCategory`, `createdAt` | Catalog & AI Help Desk |
-| 5 | `members` | `id`, `memberCode`, `fullName`, `phone`, `email`, `department`, `semester`, `currentSession`, `registrationDate`, `status`, `password` | `loans`, `reservations`, `payments`, `wishlists`, `notifications` |
-| 6 | `loans` | `id`, `bookId`, `memberId`, `issueDate`, `expectedReturnDate`, `actualReturnDate`, `status`, `fineAmount`, `finePaid`, `renewedCount` | `books`, `members`, `payments` |
-| 7 | `reservations` | `id`, `bookId`, `memberId`, `requestedAt`, `status` (`Active` / `Fulfilled` / `Cancelled`) | `books`, `members` |
-| 8 | `wishlists` | Document ID = `memberId`; payload `{ bookIds: string[] }` | `members`, `books` |
-| 9 | `payments` | `id`, `loanId`, `memberId`, `bookId`, `amount`, `status` (`Pending` / `Paid`), `paidAt`, `method`, `referenceCode` | `loans`, `members`, `books` |
-| 10 | `notifications` | Standard alerts: `id`, `type`, `title`, `message`, `timestamp`, `read`, `targetRole`, `memberId`.<br>Audit Logs (partitioned cleanly in same collection): `id` prefixed `aud-`, `isAuditLog: true`, `auditCategory`, `auditAction`, `actorName`, `actorRole`, `entityLabel`, `read: true`, `targetRole: 'admin'`. | TopBar, Notifications Page, Push Engine, Admin Audit Log |
-| 11 | `settings` | Single document `library`: `libraryName`, `libraryCode`, `contactEmail`, `contactPhone`, `address`, `adminName`, `adminEmail`, `adminId`, `adminDesignation`, `adminPhone`, `adminOffice`, `adminJoinedDate`, `adminBio`, `adminPassword`, `borrowingDurationDays`, `fineRatePerDay`, `maxBooksPerMember`, `currencySymbol`, `notifications` | Global App Configuration |
-
----
-
-## 8. Final-Year Defense & Viva Q&A Cheat Sheet
-
-**Q1. How does real-time synchronization work between Admin and Member portals?**  
-> Both portals subscribe to all 11 Firebase Cloud Firestore collections using `onSnapshot()` in `src/services/firestoreSync.ts`. Every write uses atomic `writeBatch` commits, so when an Admin issues a book or collects a fine, the Member's browser receives the updated document within milliseconds—no manual page refresh needed.
-
-**Q2. How do you guarantee data consistency when issuing or returning a book?**  
-> We combine strict client-side business validation inside `LibraryContext` (checking member status, borrowing quota, duplicate active loans, and copy availability) with Firestore atomic `writeBatch` operations so book copy count, loan record, notification, and audit log succeed together.
-
-**Q3. How does the Admin Audit Log work without needing extra database rules?**  
-> Audit entries are persisted inside the existing `notifications` Firestore collection with a dedicated `aud-` document ID prefix, `isAuditLog: true`, `read: true`, and `targetRole: 'admin'`. When Firestore streams snapshots back, `firestoreSync.ts` cleanly separates standard notifications from `auditLogs[]`, ensuring zero interference with unread counters while keeping real-time multi-device audit history.
-
-**Q4. Does the Member AI Help Desk require a paid external LLM API key?**  
-> No. `src/utils/memberHelpDeskEngine.ts` implements an intelligent bilingual (English, Bangla, and Banglish) intent-recognition and catalog-indexing engine that queries the live `LibraryDatabase` directly in the browser—providing instant, hallucination-free answers about the member's real loans, fines, holds, shelf locations, and PUB library contacts with zero API cost or downtime.
-
-**Q5. How do the AI Help Desk page and floating modal stay synchronized?**  
-> Both `MemberHelpDesk.tsx` and `MemberHelpDeskFloatingModal.tsx` consume a single shared React context (`MemberHelpDeskContext.tsx`) backed by per-member `sessionStorage`. Any message sent in the floating modal immediately appears on the full AI Help Desk page and vice versa.
-
-**Q6. How are PDF, Word (DOCX), and Print documents generated safely inside modern browsers/iframes?**  
-> `src/utils/documentExporter.ts` generates PDFs client-side using `jsPDF` + `jspdf-autotable`, editable Microsoft Word files using `docx`, and formatted prints via an isolated in-DOM `@media print` sheet instead of `window.open()`—so printing never gets blocked by browser popup blockers or embedded frames.
-
-**Q7. How does the Admin Follow-Up Mail feature work without requiring complex OAuth/SMTP servers?**  
-> `src/utils/followUpEmailBuilder.ts` dynamically inspects the member's active loans, overdue days, due dates, and unpaid fines (`৳`) and builds a polished English or Bangla email draft. `FollowUpMailModal.tsx` lets the Admin review/edit the draft and launch it directly from their own mail client (`mailto:`) or Gmail Web Compose to the member's registered email, while logging the action in the Admin Audit Log.
-
-**Q8. How does database backup & migration work?**  
-> `SettingsPage` provides full JSON snapshot Export and Restore (committed atomically to Firestore). Additionally, `normalizeDatabase()` inside `LibraryContext.tsx` safely auto-upgrades legacy records to authentic Pundra University Central Library (`library.pundrauniversity.ac.bd`) data on load without overwriting custom admin edits.
+**Q6. How are PDF, Word (DOCX), CSV, and Print outputs generated without popup blockers?**  
+> `src/utils/documentExporter.ts` generates multi-page PDFs with `jsPDF` + `jspdf-autotable`, editable `.docx` files with `docx`, and prints via an isolated in-DOM `@media print` sheet instead of `window.open()`.

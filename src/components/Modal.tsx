@@ -36,8 +36,8 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E293B]/40 p-4 backdrop-blur-[2px]"
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F3A]/45 p-4 backdrop-blur-[3px]"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -46,11 +46,11 @@ export function Modal({
         >
           <motion.div
             key="modal-panel"
-            initial={{ opacity: 0, scale: 0.97, y: 10 }}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col rounded-[12px] border border-[#1E293B]/10 bg-white shadow-xl`}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col rounded-[14px] border border-[#0B1F3A]/10 bg-white shadow-2xl`}
           >
             <div className="flex items-start justify-between gap-4 border-b border-[#1E293B]/10 px-6 py-4">
               <div className="min-w-0">

@@ -911,18 +911,13 @@ export function MemberPortalPage({
           {/* Member Book Holds */}
           <div className="overflow-hidden rounded-[12px] border border-amber-200/75 bg-white">
             <div className="flex items-center justify-between border-b border-amber-100 bg-gradient-to-r from-amber-50/60 via-white to-orange-50/35 px-5 py-4">
-              <div>
-                <h3 className="text-sm font-semibold text-[#1E293B]">
-                  My Book Holds ({activeReservations.length} active)
-                </h3>
-                <p className="text-xs text-[#1E293B]/60">
-                  Place holds from the Library Catalog when all copies are checked out
-                </p>
-              </div>
+              <h3 className="text-sm font-semibold text-[#1E293B]">
+                My Book Holds ({activeReservations.length} active)
+              </h3>
               <button
                 type="button"
                 onClick={() => onNavigate('catalog')}
-                className="text-xs font-medium text-[#4F46E5] hover:underline"
+                className="text-xs font-medium text-[#1D4ED8] hover:underline"
               >
                 Browse Catalog
               </button>
@@ -1107,10 +1102,10 @@ export function MemberPortalPage({
                       <button
                         type="button"
                         onClick={() => setPayingLoanId(loan.id)}
-                        className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#4F46E5] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#4F46E5]/90 w-fit whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF] w-fit whitespace-nowrap"
                       >
                         <CreditCard className="h-3.5 w-3.5" />
-                        <span>Pay Fine (Demo)</span>
+                        <span>Pay Fine</span>
                       </button>
                     </div>
                   );
@@ -1763,8 +1758,7 @@ export function MemberPortalPage({
       <Modal
         open={Boolean(payingLoanId)}
         onClose={() => setPayingLoanId(null)}
-        title="Simulated Fine Payment"
-        subtitle="Recorded in live Firebase Firestore database — simulated payment flow."
+        title="Fine Payment"
       >
         <div className="space-y-4">
           <div>
@@ -1774,7 +1768,7 @@ export function MemberPortalPage({
             <select
               value={payMethod}
               onChange={(e) => setPayMethod(e.target.value)}
-              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5]"
+              className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#1D4ED8]"
             >
               <option value="bKash (Personal / Merchant)">
                 bKash (Personal / Merchant)
@@ -1801,9 +1795,9 @@ export function MemberPortalPage({
                 if (payingLoanId) payFine(payingLoanId, payMethod);
                 setPayingLoanId(null);
               }}
-              className="rounded-[10px] bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-[#4F46E5]/90"
+              className="rounded-[10px] bg-[#1D4ED8] px-4 py-2 text-xs font-medium text-white hover:bg-[#1E40AF]"
             >
-              Confirm Demo Payment
+              Confirm Payment
             </button>
           </div>
         </div>

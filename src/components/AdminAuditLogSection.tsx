@@ -283,21 +283,16 @@ export function AdminAuditLogSection() {
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-indigo-50 text-[#4F46E5]">
             <History className="h-4 w-4" />
           </span>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3
-                id="admin-audit-log-heading"
-                className="text-sm font-semibold text-[#1E293B]"
-              >
-                Real-Time Audit Log
-              </h3>
-              <span className="text-xs font-medium text-[#1E293B]/50 tabular-nums">
-                · {allLogs.length} {allLogs.length === 1 ? 'event' : 'events'} recorded
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-[#1E293B]/60">
-              Live chronological record of book issuance, returns, member registrations, fine payments, and setting changes
-            </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3
+              id="admin-audit-log-heading"
+              className="text-sm font-semibold text-[#1E293B]"
+            >
+              Audit Log
+            </h3>
+            <span className="text-xs font-medium text-[#1E293B]/50 tabular-nums">
+              · {allLogs.length} {allLogs.length === 1 ? 'event' : 'events'}
+            </span>
           </div>
         </div>
 
@@ -444,7 +439,7 @@ export function AdminAuditLogSection() {
             <EmptyState
               icon={History}
               title="No audit events logged yet"
-              description="Live tracking is active. Critical operations such as book issuance, member registration, fine settlements, and settings updates will stream here in real time."
+              description="Actions will appear here."
               actionLabel={
                 hasExistingDbRecords ? 'Import Recent DB Activity' : undefined
               }
@@ -547,7 +542,7 @@ export function AdminAuditLogSection() {
         onClose={() => setConfirmClearOpen(false)}
         onConfirm={clearAuditLogs}
         title="Clear Audit Log History"
-        message={`This will permanently remove all ${allLogs.length} recorded audit log entries from Cloud Firestore. Future actions will continue to be tracked in real time.`}
+        message={`Permanently remove all ${allLogs.length} audit log entries?`}
         confirmLabel="Clear Audit Log"
         variant="danger"
       />

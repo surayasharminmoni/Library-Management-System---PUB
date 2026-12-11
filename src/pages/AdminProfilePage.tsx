@@ -19,6 +19,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
+import { PasswordStrengthChecklist } from '../components/PasswordStrengthChecklist';
+import { evaluatePasswordStrength } from '../utils/passwordStrength';
 import { AdminNavPage } from '../types/library';
 import {
   formatCurrency,
@@ -69,10 +71,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
   const [adminJoinedDate, setAdminJoinedDate] = useState(
     db.settings.adminJoinedDate || '2021-08-15'
   );
-  const [adminBio, setAdminBio] = useState(
-    db.settings.adminBio ||
-      'Assistant Librarian at Pundra University Central Library (PUB), overseeing catalog governance, circulation services, digital library operations, and academic research archives alongside Library Office Administrator Most. Rehena Khatun.'
-  );
+  const [adminBio, setAdminBio] = useState(db.settings.adminBio || '');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -93,10 +92,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
       db.settings.adminOffice || 'Central Digital Library, Main Building, Gokul, Bogura'
     );
     setAdminJoinedDate(db.settings.adminJoinedDate || '2021-08-15');
-    setAdminBio(
-      db.settings.adminBio ||
-        'Assistant Librarian at Pundra University Central Library (PUB), overseeing catalog governance, circulation services, digital library operations, and academic research archives alongside Library Office Administrator Most. Rehena Khatun.'
-    );
+    setAdminBio(db.settings.adminBio || '');
   }, [db.settings]);
 
   const adminInitials = (db.settings.adminName || 'AD')
@@ -138,7 +134,12 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
   const handleChangePassword = (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError('');
-    if (newPassword.trim() !== confirmPassword.trim()) {
+    const strength = evaluatePasswordStrength(newPassword);
+    if (!strength.isStrong) {
+      setPasswordError(strength.errorMessage);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
       setPasswordError('New password and confirmation do not match.');
       return;
     }
@@ -306,14 +307,9 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
             className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5 space-y-5"
           >
             <div className="flex flex-col gap-3 border-b border-[#1E293B]/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-[#1E293B]">
-                  Administrator Staff Profile
-                </h3>
-                <p className="mt-0.5 text-xs text-[#1E293B]/60">
-                  Update your official librarian identity, office desk details, and sign-in email
-                </p>
-              </div>
+              <h3 className="text-sm font-semibold text-[#1E293B]">
+                Administrator Profile
+              </h3>
               <button
                 type="submit"
                 className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 w-fit whitespace-nowrap"
@@ -419,19 +415,9 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
                 />
               </div>
 
-              <div className="flex flex-col justify-end">
-                <p className="text-[11px] leading-relaxed text-[#1E293B]/60">
-                  Admin can sign in using either the Admin Sign-In Email or Staff ID{' '}
-                  <span className="font-mono font-semibold text-[#1E293B]">
-                    {adminId || 'PUB-LIB-ADM-01'}
-                  </span>
-                  .
-                </p>
-              </div>
-
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-[#1E293B]">
-                  Administrative Mandate & Responsibilities
+                  Notes
                 </label>
                 <textarea
                   rows={3}
@@ -449,15 +435,10 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
             className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5 space-y-4"
           >
             <div className="flex items-start justify-between gap-3 border-b border-[#1E293B]/10 pb-4">
-              <div>
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-[#1E293B]">
-                  <KeyRound className="h-4 w-4 text-amber-600" />
-                  <span>Administrator Sign-In Security</span>
-                </h3>
-                <p className="mt-0.5 text-xs text-[#1E293B]/60">
-                  Rotate your administrator console password independently from member accounts
-                </p>
-              </div>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-[#1E293B]">
+                <KeyRound className="h-4 w-4 text-amber-600" />
+                <span>Administrator Sign-In Security</span>
+              </h3>
             </div>
 
             {passwordError && (
@@ -503,10 +484,10 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
                   <input
                     type={showNewPass ? 'text' : 'password'}
                     required
-                    minLength={4}
+                    minLength={8}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Min. 4 chars"
+                    placeholder="Strong password (8+ chars)"
                     className="w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] py-2 pl-3 pr-9 text-sm text-[#1E293B] outline-none focus:border-[#0F172A] focus:bg-white"
                   />
                   <button
@@ -531,22 +512,26 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
                 <input
                   type={showNewPass ? 'text' : 'password'}
                   required
-                  minLength={4}
+                  minLength={8}
+                  disabled={!evaluatePasswordStrength(newPassword).isStrong}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Repeat password"
+                  placeholder="Repeat strong password"
                   className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#0F172A] focus:bg-white"
                 />
               </div>
             </div>
 
-            <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[11px] text-[#1E293B]/55">
-                Member passwords are managed separately on the Members directory page.
-              </p>
+            <PasswordStrengthChecklist password={newPassword} theme="light" />
+
+            <div className="flex justify-end pt-1">
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#0F172A]/20 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-[#0F172A] hover:text-white w-fit whitespace-nowrap"
+                disabled={
+                  !evaluatePasswordStrength(newPassword).isStrong ||
+                  newPassword !== confirmPassword
+                }
+                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#0F172A]/20 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-[#0F172A] hover:text-white disabled:cursor-not-allowed disabled:opacity-50 w-fit whitespace-nowrap"
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 <span>Update Admin Password</span>
@@ -559,12 +544,8 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
         <div className="space-y-6 lg:col-span-5">
           <div className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5">
             <h3 className="text-sm font-semibold text-[#1E293B]">
-              Administrator Authority & Access Scope
+              Access Scope
             </h3>
-            <p className="mt-1 text-justify text-xs leading-relaxed text-[#1E293B]/60">
-              Your console account holds full institutional oversight for{' '}
-              {db.settings.libraryName}, separate from standard member borrowing profiles.
-            </p>
             <ul className="mt-4 divide-y divide-[#1E293B]/10">
               {ADMIN_PERMISSIONS.map((perm) => (
                 <li key={perm.title} className="flex items-start gap-2.5 py-3 first:pt-0 last:pb-0">

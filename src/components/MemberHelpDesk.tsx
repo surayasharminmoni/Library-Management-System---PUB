@@ -121,12 +121,10 @@ export function MemberHelpDesk({ onNavigate }: MemberHelpDeskProps) {
           </div>
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-[#1E293B]">
-              {db.settings.libraryName} AI Help Desk
+              Library Help Desk
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-[#1E293B]/65">
-              Powered directly by your live library database and synchronized with the
-              floating Help Desk popup — ask in English, Bangla, or Banglish about
-              borrowed books, rules, due dates, holds, fines, or any catalog title.
+            <p className="mt-0.5 text-xs text-[#1E293B]/65">
+              Ask about books, due dates, holds, or fines.
             </p>
           </div>
         </div>
@@ -257,9 +255,6 @@ export function MemberHelpDesk({ onNavigate }: MemberHelpDeskProps) {
               <span>Send</span>
             </button>
           </div>
-          <p className="mt-1.5 text-[11px] text-[#1E293B]/55">
-            Press Enter to send · Shift+Enter for a new line · Synced live with the floating Help Desk popup.
-          </p>
         </form>
       </div>
 
@@ -267,8 +262,8 @@ export function MemberHelpDesk({ onNavigate }: MemberHelpDeskProps) {
         open={confirmClearOpen}
         onClose={() => setConfirmClearOpen(false)}
         onConfirm={clearChat}
-        title="Clear Help Desk Conversation"
-        message="Are you sure you want to clear all messages in this Help Desk session? This clears both this page and the floating popup."
+        title="Clear Conversation"
+        message="Clear all messages in this session?"
         confirmLabel="Clear Chat"
         variant="warning"
       />

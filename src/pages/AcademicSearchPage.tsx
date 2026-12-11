@@ -11,13 +11,11 @@ function SearchFilterLabel({
   label,
   unlocked,
   completed,
-  lockedHint,
 }: {
   step: number;
   label: string;
   unlocked: boolean;
   completed: boolean;
-  lockedHint?: string;
 }) {
   return (
     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -39,11 +37,8 @@ function SearchFilterLabel({
         </span>
         <span>{label}</span>
       </span>
-      {!unlocked && lockedHint ? (
-        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-          <Lock className="h-3 w-3" />
-          <span className="truncate">{lockedHint}</span>
-        </span>
+      {!unlocked ? (
+        <Lock className="h-3 w-3 text-slate-400" />
       ) : completed ? (
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
       ) : null}
@@ -207,14 +202,9 @@ export function AcademicSearchPage() {
         className="space-y-4 rounded-[12px] border border-slate-200 bg-white p-5"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Academic Thesis &amp; Repository Search
-            </h2>
-            <p className="text-xs text-slate-500">
-              Search by thesis title or topic/keyword, then narrow sequentially by Faculty → Department → Program → Batch.
-            </p>
-          </div>
+          <h2 className="text-base font-bold text-slate-900">
+            Academic Search
+          </h2>
           <div className="flex items-center gap-1 rounded-[9px] border border-slate-200 bg-slate-100 p-1 w-fit">
             {(
               [
@@ -310,7 +300,6 @@ export function AcademicSearchPage() {
               label="Department"
               unlocked={deptUnlocked}
               completed={departmentId !== ''}
-              lockedHint="Select Faculty first"
             />
             <select
               disabled={!deptUnlocked}
@@ -322,9 +311,7 @@ export function AcademicSearchPage() {
               }}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {deptUnlocked ? 'Select Department' : 'Select Faculty first'}
-              </option>
+              <option value="">Select Department</option>
               {filteredDepartments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
@@ -336,10 +323,9 @@ export function AcademicSearchPage() {
           <div>
             <SearchFilterLabel
               step={3}
-              label="Program"
+              label="Program / Stream"
               unlocked={programUnlocked}
               completed={programId !== ''}
-              lockedHint="Select Dept. first"
             />
             <select
               disabled={!programUnlocked}
@@ -350,9 +336,7 @@ export function AcademicSearchPage() {
               }}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {programUnlocked ? 'Select Program' : 'Select Department first'}
-              </option>
+              <option value="">Select Program / Stream</option>
               {filteredPrograms.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -367,7 +351,6 @@ export function AcademicSearchPage() {
               label="Batch"
               unlocked={batchUnlocked}
               completed={batchId !== ''}
-              lockedHint="Select Program first"
             />
             <select
               disabled={!batchUnlocked}
@@ -375,9 +358,7 @@ export function AcademicSearchPage() {
               onChange={(e) => setBatchId(e.target.value)}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {batchUnlocked ? 'Select Batch' : 'Select Program first'}
-              </option>
+              <option value="">Select Batch</option>
               {filteredBatches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.batch_name} ({b.intake_session})

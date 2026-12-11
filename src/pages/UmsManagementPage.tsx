@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   GraduationCap,
+  KeyRound,
   Lock,
   Plus,
+  RefreshCw,
+  Search,
   ShieldCheck,
   UserCheck,
   XCircle,
@@ -13,6 +18,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
 import type {
+  IssuedOtpResponse,
   UmsDirectoryStudentRow,
   UmsDirectoryTeacherRow,
   UmsDirectoryUserRow,
@@ -27,13 +33,11 @@ function ModalStepLabel({
   label,
   unlocked,
   completed,
-  lockedHint,
 }: {
   step: number;
   label: string;
   unlocked: boolean;
   completed: boolean;
-  lockedHint?: string;
 }) {
   return (
     <div className="mb-1 flex items-center justify-between gap-1.5">
@@ -55,11 +59,8 @@ function ModalStepLabel({
         </span>
         <span>{label}</span>
       </span>
-      {!unlocked && lockedHint ? (
-        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-          <Lock className="h-3 w-3" />
-          <span className="truncate">{lockedHint}</span>
-        </span>
+      {!unlocked ? (
+        <Lock className="h-3 w-3 text-slate-400" />
       ) : completed ? (
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
       ) : null}
@@ -77,6 +78,7 @@ export function UmsManagementPage() {
   const [teachers, setTeachers] = useState<UmsDirectoryTeacherRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [directorySearch, setDirectorySearch] = useState('');
 
   // Add Student Modal (strict cascading: Faculty -> Department -> Program -> Batch -> Section -> Status)
   const [addStudentOpen, setAddStudentOpen] = useState(false);
@@ -104,6 +106,16 @@ export function UmsManagementPage() {
   const [tcEmail, setTcEmail] = useState('');
   const [tcPhone, setTcPhone] = useState('');
   const [tcStatus, setTcStatus] = useState<'' | 'Active' | 'On Leave' | 'Inactive'>('');
+
+  // Admin One-Time Password (OTP) Modal state
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const [otpRole, setOtpRole] = useState<'' | 'student' | 'teacher'>('');
+  const [otpUniversityId, setOtpUniversityId] = useState('');
+  const [otpExpiryHours, setOtpExpiryHours] = useState('24');
+  const [issuingOtp, setIssuingOtp] = useState(false);
+  const [otpError, setOtpError] = useState('');
+  const [issuedOtp, setIssuedOtp] = useState<IssuedOtpResponse | null>(null);
+  const [otpCopied, setOtpCopied] = useState(false);
 
   const loadDirectory = useCallback(async () => {
     setLoading(true);
@@ -149,6 +161,38 @@ export function UmsManagementPage() {
     if (!taxonomy || !tcFacultyId) return [];
     return taxonomy.departments.filter((d) => String(d.faculty_id) === tcFacultyId);
   }, [taxonomy, tcFacultyId]);
+
+  const filteredStudents = useMemo(() => {
+    const q = directorySearch.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter(
+      (s) =>
+        s.student_id.toLowerCase().includes(q) ||
+        s.full_name.toLowerCase().includes(q) ||
+        s.phone.toLowerCase().includes(q) ||
+        s.father_name.toLowerCase().includes(q) ||
+        (s.mother_name || '').toLowerCase().includes(q) ||
+        s.program_name.toLowerCase().includes(q) ||
+        s.batch_name.toLowerCase().includes(q) ||
+        s.department_name.toLowerCase().includes(q)
+    );
+  }, [students, directorySearch]);
+
+  const filteredTeachers = useMemo(() => {
+    const q = directorySearch.trim().toLowerCase();
+    if (!q) return teachers;
+    return teachers.filter(
+      (t) =>
+        t.teacher_id.toLowerCase().includes(q) ||
+        (t.short_code || '').toLowerCase().includes(q) ||
+        t.full_name.toLowerCase().includes(q) ||
+        t.designation.toLowerCase().includes(q) ||
+        t.email.toLowerCase().includes(q) ||
+        t.phone.toLowerCase().includes(q) ||
+        t.department_name.toLowerCase().includes(q) ||
+        (t.office || '').toLowerCase().includes(q)
+    );
+  }, [teachers, directorySearch]);
 
   const handleUpdateVerification = async (userId: number, verificationStatus: VerificationStatus) => {
     try {
@@ -246,25 +290,92 @@ export function UmsManagementPage() {
     }
   };
 
+  const openOtpModal = (preset?: { role: 'student' | 'teacher'; universityId: string }) => {
+    setOtpError('');
+    setIssuedOtp(null);
+    setOtpCopied(false);
+    setOtpExpiryHours('24');
+    if (preset) {
+      setOtpRole(preset.role);
+      setOtpUniversityId(preset.universityId);
+    } else {
+      setOtpRole('');
+      setOtpUniversityId('');
+    }
+    setOtpModalOpen(true);
+  };
+
+  const issueOtpFor = async (
+    role: 'student' | 'teacher',
+    universityId: string,
+    expiresInHours = 24
+  ) => {
+    setOtpError('');
+    setOtpCopied(false);
+    setIssuingOtp(true);
+    try {
+      const res = await apiFetch<IssuedOtpResponse>('/api/ums/otp/issue', {
+        method: 'POST',
+        body: JSON.stringify({
+          role,
+          universityId: universityId.trim(),
+          expiresInHours,
+        }),
+      });
+      setIssuedOtp(res);
+      setOtpRole(res.role);
+      setOtpUniversityId(res.universityId);
+      setOtpModalOpen(true);
+      showToast('success', res.message);
+      await loadDirectory();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to issue One-Time Password.';
+      setOtpError(msg);
+      if (!otpModalOpen) {
+        showToast('error', msg);
+      }
+    } finally {
+      setIssuingOtp(false);
+    }
+  };
+
+  const handleOtpFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpRole || otpUniversityId.trim().length < 3) return;
+    await issueOtpFor(otpRole, otpUniversityId.trim(), Number(otpExpiryHours) || 24);
+  };
+
+  const handleCopyOtp = async () => {
+    if (!issuedOtp) return;
+    try {
+      await navigator.clipboard.writeText(issuedOtp.otp);
+      setOtpCopied(true);
+      showToast('success', 'One-Time Password copied to clipboard.');
+      setTimeout(() => setOtpCopied(false), 2000);
+    } catch {
+      showToast('info', 'Select and copy the One-Time Password above.');
+    }
+  };
+
   const pendingCount = users.filter((u) => u.verification_status === 'Pending').length;
 
   return (
     <div className="space-y-5">
       {/* Header & Actions */}
       <div className="flex flex-col gap-4 rounded-[12px] border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold text-[#1D4ED8]">
-            Relational SQL Database · Primary &amp; Foreign Key Managed
-          </p>
-          <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
-            UMS Directory &amp; Account Verification
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Approve Pending accounts, inspect Faculty / Department / Program / Batch structure, and maintain official UMS student and teacher records.
-          </p>
-        </div>
+        <h2 className="text-base font-bold tracking-tight text-slate-900">
+          UMS Directory &amp; Verification
+        </h2>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openOtpModal()}
+            className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#0B1F3A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#132F55] whitespace-nowrap"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>Issue OTP</span>
+          </button>
           <button
             type="button"
             onClick={openAddStudent}
@@ -317,7 +428,7 @@ export function UmsManagementPage() {
 
       {loading ? (
         <div className="rounded-[12px] border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-          Loading UMS relational tables...
+          Loading...
         </div>
       ) : (
         <>
@@ -387,6 +498,20 @@ export function UmsManagementPage() {
                             </span>
                           ) : (
                             <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={issuingOtp}
+                                onClick={() =>
+                                  void issueOtpFor(
+                                    u.role === 'teacher' ? 'teacher' : 'student',
+                                    u.university_id
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded-[7px] border border-[#1D4ED8]/30 bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-blue-100 whitespace-nowrap"
+                              >
+                                <KeyRound className="h-3 w-3" />
+                                <span>{u.active_otp_expires_at ? 'Reissue OTP' : 'Issue OTP'}</span>
+                              </button>
                               {u.verification_status !== 'Verified' && (
                                 <button
                                   type="button"
@@ -428,6 +553,21 @@ export function UmsManagementPage() {
           {/* TAB 2: UMS Students */}
           {activeTab === 'students' && (
             <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
+              <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs font-medium text-slate-600 tabular-nums">
+                  Showing <span className="font-semibold text-slate-900">{filteredStudents.length}</span> of {students.length} UMS students
+                </p>
+                <div className="relative w-full sm:w-72">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={directorySearch}
+                    onChange={(e) => setDirectorySearch(e.target.value)}
+                    placeholder="Filter by ID, name, batch, phone..."
+                    className="w-full rounded-[8px] border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
@@ -435,13 +575,14 @@ export function UmsManagementPage() {
                       <th className="px-5 py-3">Student ID</th>
                       <th className="px-4 py-3">Student Name</th>
                       <th className="px-4 py-3">Phone</th>
-                      <th className="px-4 py-3">Father&apos;s Name &amp; Phone</th>
+                      <th className="px-4 py-3">Parents&apos; Details</th>
                       <th className="px-4 py-3">Program / Batch / Sec</th>
-                      <th className="px-5 py-3">Status</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">One-Time Password</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {students.map((s) => (
+                    {filteredStudents.map((s) => (
                       <tr key={s.student_id} className="hover:bg-slate-50">
                         <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#1D4ED8] whitespace-nowrap">
                           {s.student_id}
@@ -454,15 +595,27 @@ export function UmsManagementPage() {
                           {s.phone}
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          <p className="font-medium text-slate-900">{s.father_name}</p>
-                          <p className="font-mono text-[11px] tabular-nums text-slate-500">
-                            {s.father_phone}
+                          <p className="font-medium text-slate-900">
+                            F: {s.father_name}{' '}
+                            <span className="font-mono text-[11px] font-normal tabular-nums text-slate-500">
+                              ({s.father_phone})
+                            </span>
                           </p>
+                          {s.mother_name && (
+                            <p className="mt-0.5 text-[11px] text-slate-600">
+                              M: {s.mother_name}
+                              {s.mother_phone ? (
+                                <span className="font-mono tabular-nums text-slate-500">
+                                  {' '}({s.mother_phone})
+                                </span>
+                              ) : null}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-700">
                           {s.program_name} · {s.batch_name} · Sec {s.section}
                         </td>
-                        <td className="px-5 py-3 text-xs font-semibold">
+                        <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
                           <span
                             className={
                               s.status === 'Active'
@@ -474,6 +627,22 @@ export function UmsManagementPage() {
                           >
                             {s.status}
                           </span>
+                          {s.active_otp_expires_at ? (
+                            <p className="text-[11px] font-medium text-[#1D4ED8]">OTP Active</p>
+                          ) : s.is_registered ? (
+                            <p className="text-[11px] font-normal text-slate-500">Account Active</p>
+                          ) : null}
+                        </td>
+                        <td className="px-5 py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={issuingOtp}
+                            onClick={() => void issueOtpFor('student', s.student_id)}
+                            className="inline-flex items-center gap-1 rounded-[7px] border border-[#1D4ED8]/30 bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-100 whitespace-nowrap"
+                          >
+                            <KeyRound className="h-3 w-3" />
+                            <span>{s.active_otp_expires_at ? 'Reissue OTP' : 'Issue OTP'}</span>
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -486,23 +655,44 @@ export function UmsManagementPage() {
           {/* TAB 3: UMS Teachers */}
           {activeTab === 'teachers' && (
             <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
+              <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs font-medium text-slate-600 tabular-nums">
+                  Showing <span className="font-semibold text-slate-900">{filteredTeachers.length}</span> of {teachers.length} UMS teachers
+                </p>
+                <div className="relative w-full sm:w-72">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={directorySearch}
+                    onChange={(e) => setDirectorySearch(e.target.value)}
+                    placeholder="Filter by ID, code, name, dept..."
+                    className="w-full rounded-[8px] border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                       <th className="px-5 py-3">Teacher ID</th>
                       <th className="px-4 py-3">Name &amp; Designation</th>
-                      <th className="px-4 py-3">Department &amp; Faculty</th>
+                      <th className="px-4 py-3">Department &amp; Office</th>
                       <th className="px-4 py-3">Email</th>
                       <th className="px-4 py-3">Phone</th>
-                      <th className="px-5 py-3">Status</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">One-Time Password</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {teachers.map((t) => (
+                    {filteredTeachers.map((t) => (
                       <tr key={t.teacher_id} className="hover:bg-slate-50">
                         <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-[#1D4ED8] whitespace-nowrap">
-                          {t.teacher_id}
+                          <span>{t.teacher_id}</span>
+                          {t.short_code && (
+                            <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                              {t.short_code}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <p className="text-xs font-semibold text-slate-900">{t.full_name}</p>
@@ -510,13 +700,15 @@ export function UmsManagementPage() {
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-700">
                           <p className="font-medium text-slate-900">{t.department_name}</p>
-                          <p className="text-[11px] text-slate-500">{t.faculty_name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {t.office || t.faculty_name}
+                          </p>
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-700">{t.email}</td>
                         <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-800 whitespace-nowrap">
                           {t.phone}
                         </td>
-                        <td className="px-5 py-3 text-xs font-semibold">
+                        <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
                           <span
                             className={
                               t.status === 'Active' ? 'text-emerald-700' : 'text-amber-700'
@@ -524,6 +716,22 @@ export function UmsManagementPage() {
                           >
                             {t.status}
                           </span>
+                          {t.active_otp_expires_at ? (
+                            <p className="text-[11px] font-medium text-[#1D4ED8]">OTP Active</p>
+                          ) : t.is_registered ? (
+                            <p className="text-[11px] font-normal text-slate-500">Account Active</p>
+                          ) : null}
+                        </td>
+                        <td className="px-5 py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={issuingOtp}
+                            onClick={() => void issueOtpFor('teacher', t.teacher_id)}
+                            className="inline-flex items-center gap-1 rounded-[7px] border border-[#1D4ED8]/30 bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-100 whitespace-nowrap"
+                          >
+                            <KeyRound className="h-3 w-3" />
+                            <span>{t.active_otp_expires_at ? 'Reissue OTP' : 'Issue OTP'}</span>
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -535,7 +743,7 @@ export function UmsManagementPage() {
 
           {/* TAB 4: Academic Relational Hierarchy */}
           {activeTab === 'structure' && taxonomy && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {taxonomy.faculties.map((fac) => {
                 const depts = taxonomy.departments.filter((d) => d.faculty_id === fac.id);
                 return (
@@ -547,14 +755,14 @@ export function UmsManagementPage() {
                       <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
                       <div>
                         <p className="font-mono text-[11px] font-semibold text-[#1D4ED8]">
-                          {fac.code}
+                          {fac.code} · {depts.length} {depts.length === 1 ? 'Department' : 'Departments'}
                         </p>
                         <h3 className="text-sm font-bold text-slate-900">{fac.name}</h3>
                         <p className="text-[11px] text-slate-500">Dean: {fac.dean_name}</p>
                       </div>
                     </div>
 
-                    <div className="space-y-3">
+                    <div className="space-y-3.5">
                       {depts.map((dept) => {
                         const progs = taxonomy.programs.filter((p) => p.department_id === dept.id);
                         return (
@@ -567,15 +775,21 @@ export function UmsManagementPage() {
                                 (b) => b.program_id === prog.id
                               );
                               return (
-                                <div key={prog.id} className="pl-3 text-slate-600">
+                                <div key={prog.id} className="border-l-2 border-slate-200 pl-3 text-slate-600">
                                   <p className="font-medium text-slate-800">
-                                    {prog.name} · {prog.degree_level}
+                                    {prog.name}
+                                    {prog.stream && prog.stream !== 'Regular' ? (
+                                      <span className="ml-1.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
+                                        [{prog.stream} Stream]
+                                      </span>
+                                    ) : null}
+                                    <span className="text-slate-400"> · {prog.degree_level}</span>
                                   </p>
                                   <p className="text-[11px] text-slate-500">
                                     Batches:{' '}
-                                    {batches
-                                      .map((b) => `${b.batch_name} (${b.intake_session})`)
-                                      .join(', ') || 'None'}
+                                    {batches.length > 0
+                                      ? batches.map((b) => b.batch_name).join(', ')
+                                      : 'None'}
                                   </p>
                                 </div>
                               );
@@ -596,8 +810,7 @@ export function UmsManagementPage() {
       <Modal
         open={addStudentOpen}
         onClose={() => setAddStudentOpen(false)}
-        title="Add UMS Student Record"
-        subtitle="Select Faculty → Department → Program → Batch → Section → Status sequentially."
+        title="Add UMS Student"
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={(e) => void handleCreateStudent(e)} className="space-y-4">
@@ -701,7 +914,6 @@ export function UmsManagementPage() {
                 label="Department"
                 unlocked={stFacultyId !== ''}
                 completed={stDeptId !== ''}
-                lockedHint="Select Faculty first"
               />
               <select
                 required
@@ -716,9 +928,7 @@ export function UmsManagementPage() {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {stFacultyId ? 'Select Department' : 'Select Faculty first'}
-                </option>
+                <option value="">Select Department</option>
                 {stDepartments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -730,10 +940,9 @@ export function UmsManagementPage() {
             <div>
               <ModalStepLabel
                 step={3}
-                label="Program"
+                label="Program / Stream"
                 unlocked={stDeptId !== ''}
                 completed={stProgramId !== ''}
-                lockedHint="Select Dept. first"
               />
               <select
                 required
@@ -747,9 +956,7 @@ export function UmsManagementPage() {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {stDeptId ? 'Select Program' : 'Select Department first'}
-                </option>
+                <option value="">Select Program / Stream</option>
                 {stPrograms.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -764,7 +971,6 @@ export function UmsManagementPage() {
                 label="Batch"
                 unlocked={stProgramId !== ''}
                 completed={stBatchId !== ''}
-                lockedHint="Select Program first"
               />
               <select
                 required
@@ -777,9 +983,7 @@ export function UmsManagementPage() {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {stProgramId ? 'Select Batch' : 'Select Program first'}
-                </option>
+                <option value="">Select Batch</option>
                 {stBatches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.batch_name} ({b.intake_session})
@@ -794,7 +998,6 @@ export function UmsManagementPage() {
                 label="Section"
                 unlocked={stBatchId !== ''}
                 completed={stSection !== ''}
-                lockedHint="Select Batch first"
               />
               <select
                 required
@@ -806,7 +1009,7 @@ export function UmsManagementPage() {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">{stBatchId ? 'Select Section' : 'Select Batch first'}</option>
+                <option value="">Select Section</option>
                 <option value="A">Section A</option>
                 <option value="B">Section B</option>
                 <option value="C">Section C</option>
@@ -819,7 +1022,6 @@ export function UmsManagementPage() {
                 label="Status"
                 unlocked={stSection !== ''}
                 completed={stStatus !== ''}
-                lockedHint="Select Section first"
               />
               <select
                 required
@@ -832,7 +1034,7 @@ export function UmsManagementPage() {
                 }
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">{stSection ? 'Select Status' : 'Select Section first'}</option>
+                <option value="">Select Status</option>
                 <option value="Active">Active</option>
                 <option value="Inactive">Inactive</option>
                 <option value="Graduated">Graduated</option>
@@ -871,8 +1073,7 @@ export function UmsManagementPage() {
       <Modal
         open={addTeacherOpen}
         onClose={() => setAddTeacherOpen(false)}
-        title="Add UMS Teacher Record"
-        subtitle="Select Faculty → Department → Designation → Status sequentially."
+        title="Add UMS Teacher"
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={(e) => void handleCreateTeacher(e)} className="space-y-4">
@@ -932,7 +1133,6 @@ export function UmsManagementPage() {
                 label="Department"
                 unlocked={tcFacultyId !== ''}
                 completed={tcDeptId !== ''}
-                lockedHint="Select Faculty first"
               />
               <select
                 required
@@ -945,9 +1145,7 @@ export function UmsManagementPage() {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {tcFacultyId ? 'Select Department' : 'Select Faculty first'}
-                </option>
+                <option value="">Select Department</option>
                 {tcDepartments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -962,7 +1160,6 @@ export function UmsManagementPage() {
                 label="Designation"
                 unlocked={tcDeptId !== ''}
                 completed={tcDesignation !== ''}
-                lockedHint="Select Dept. first"
               />
               <select
                 required
@@ -974,9 +1171,7 @@ export function UmsManagementPage() {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {tcDeptId ? 'Select Designation' : 'Select Department first'}
-                </option>
+                <option value="">Select Designation</option>
                 <option value="Professor & Head">Professor &amp; Head</option>
                 <option value="Professor">Professor</option>
                 <option value="Associate Professor">Associate Professor</option>
@@ -992,7 +1187,6 @@ export function UmsManagementPage() {
                 label="Status"
                 unlocked={tcDesignation !== ''}
                 completed={tcStatus !== ''}
-                lockedHint="Select Designation first"
               />
               <select
                 required
@@ -1003,9 +1197,7 @@ export function UmsManagementPage() {
                 }
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {tcDesignation ? 'Select Status' : 'Select Designation first'}
-                </option>
+                <option value="">Select Status</option>
                 <option value="Active">Active</option>
                 <option value="On Leave">On Leave</option>
                 <option value="Inactive">Inactive</option>
@@ -1059,6 +1251,190 @@ export function UmsManagementPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Admin One-Time Password (OTP) Modal */}
+      <Modal
+        open={otpModalOpen}
+        onClose={() => {
+          setOtpModalOpen(false);
+          setIssuedOtp(null);
+          setOtpError('');
+        }}
+        title="One-Time Password (OTP)"
+        maxWidthClass="max-w-md"
+      >
+        {issuedOtp ? (
+          <div className="space-y-4">
+            <div className="rounded-[10px] border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 space-y-1">
+              <p className="font-semibold text-slate-900">{issuedOtp.fullName}</p>
+              <p>
+                <span className="font-mono font-semibold text-[#1D4ED8]">
+                  {issuedOtp.universityId}
+                </span>{' '}
+                · <span className="capitalize">{issuedOtp.role}</span> · {issuedOtp.departmentName}
+              </p>
+              <p className="text-[11px] text-slate-500">{issuedOtp.email}</p>
+            </div>
+
+            <div className="rounded-[12px] border border-[#1D4ED8]/30 bg-[#EFF6FF] p-5 text-center space-y-2.5">
+              <p className="text-xs font-semibold text-slate-700">One-Time Password</p>
+              <p className="font-mono text-2xl font-bold tracking-[0.18em] text-[#0B1F3A] select-all tabular-nums">
+                {issuedOtp.otp}
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Valid for {issuedOtp.expiresInHours}{' '}
+                {issuedOtp.expiresInHours === 1 ? 'hour' : 'hours'} · Single use only
+              </p>
+              <div className="pt-1 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyOtp()}
+                  className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                >
+                  {otpCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{otpCopied ? 'Copied' : 'Copy OTP'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={issuingOtp}
+                  onClick={() =>
+                    void issueOtpFor(issuedOtp.role, issuedOtp.universityId, issuedOtp.expiresInHours)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Regenerate</span>
+                </button>
+              </div>
+            </div>
+
+            <p className="text-xs leading-relaxed text-slate-600">
+              Share this code with the user. They can open{' '}
+              <span className="font-semibold text-slate-900">OTP Verify</span> on the login page to
+              verify their ID and set a new password.
+            </p>
+
+            <div className="flex justify-end border-t border-slate-200 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpModalOpen(false);
+                  setIssuedOtp(null);
+                }}
+                className="rounded-[9px] bg-[#0B1F3A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#132F55]"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleOtpFormSubmit(e)} className="space-y-4">
+            <div className="space-y-1.5">
+              <ModalStepLabel
+                step={1}
+                label="Role"
+                unlocked={true}
+                completed={otpRole !== ''}
+              />
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'student', label: 'Student' },
+                    { id: 'teacher', label: 'Teacher' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setOtpRole(opt.id);
+                      setOtpUniversityId('');
+                      setOtpError('');
+                    }}
+                    className={`rounded-[9px] border px-3 py-2 text-xs font-semibold transition-colors ${
+                      otpRole === opt.id
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <ModalStepLabel
+                step={2}
+                label={otpRole === 'teacher' ? 'Teacher ID' : 'Student ID'}
+                unlocked={otpRole !== ''}
+                completed={otpUniversityId.trim().length >= 3}
+              />
+              <input
+                type="text"
+                required
+                disabled={!otpRole}
+                value={otpUniversityId}
+                onChange={(e) => {
+                  setOtpUniversityId(e.target.value);
+                  setOtpError('');
+                }}
+                placeholder={
+                  !otpRole
+                    ? 'Select role first'
+                    : otpRole === 'student'
+                    ? 'Enter UMS Student ID'
+                    : 'Enter UMS Teacher ID'
+                }
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <ModalStepLabel
+                step={3}
+                label="Validity"
+                unlocked={otpUniversityId.trim().length >= 3}
+                completed={otpUniversityId.trim().length >= 3 && otpExpiryHours !== ''}
+              />
+              <select
+                disabled={otpUniversityId.trim().length < 3}
+                value={otpExpiryHours}
+                onChange={(e) => setOtpExpiryHours(e.target.value)}
+                className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="1">1 Hour</option>
+                <option value="24">24 Hours</option>
+                <option value="72">72 Hours</option>
+              </select>
+            </div>
+
+            {otpError && (
+              <p className="rounded-[9px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                {otpError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={() => setOtpModalOpen(false)}
+                className="rounded-[9px] border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={issuingOtp || !otpRole || otpUniversityId.trim().length < 3}
+                className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-500"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>{issuingOtp ? 'Generating...' : 'Generate OTP'}</span>
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

@@ -101,14 +101,11 @@ export function TeacherPortalPage({ mode, onNavigate }: TeacherPortalPageProps) 
       <div className="flex flex-col gap-4 rounded-[12px] border border-slate-200 bg-white p-6 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <p className="text-xs font-semibold text-[#1D4ED8]">
-            Teacher Workspace · {user?.departmentName || 'Pundra University'}
+            {user?.departmentName || 'Faculty'}
           </p>
-          <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-900">
-            Welcome, {user?.fullName}
+          <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
+            {user?.fullName}
           </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Upload course materials to e-Library, archive supervised theses in Digital Library, and generate Batch Wise Student Reports from UMS.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -162,37 +159,28 @@ export function TeacherPortalPage({ mode, onNavigate }: TeacherPortalPageProps) 
         <button
           type="button"
           onClick={() => onNavigate('academic-search')}
-          className="flex flex-col items-start gap-2 rounded-[12px] border border-slate-200 bg-white p-5 text-left transition-colors hover:border-[#1D4ED8]/50 hover:bg-slate-50/50"
+          className="flex items-center gap-3 rounded-[12px] border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#1D4ED8]/50 hover:bg-slate-50/50"
         >
-          <Search className="h-5 w-5 text-[#1D4ED8]" />
-          <p className="text-sm font-semibold text-slate-900">Search Theses &amp; Topics</p>
-          <p className="text-xs text-slate-600">
-            Filter university research by thesis title, keywords, Faculty, Department, Program, and Batch.
-          </p>
+          <Search className="h-5 w-5 shrink-0 text-[#1D4ED8]" />
+          <p className="text-sm font-semibold text-slate-900">Academic Search</p>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('student-report')}
-          className="flex flex-col items-start gap-2 rounded-[12px] border border-slate-200 bg-white p-5 text-left transition-colors hover:border-[#1D4ED8]/50 hover:bg-slate-50/50"
+          className="flex items-center gap-3 rounded-[12px] border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#1D4ED8]/50 hover:bg-slate-50/50"
         >
-          <ClipboardList className="h-5 w-5 text-[#1D4ED8]" />
-          <p className="text-sm font-semibold text-slate-900">Batch Wise Student Report</p>
-          <p className="text-xs text-slate-600">
-            Query UMS student records by Faculty, Department, Program, Batch, Section, and Status.
-          </p>
+          <ClipboardList className="h-5 w-5 shrink-0 text-[#1D4ED8]" />
+          <p className="text-sm font-semibold text-slate-900">Batch Student Report</p>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('e-library')}
-          className="flex flex-col items-start gap-2 rounded-[12px] border border-slate-200 bg-white p-5 text-left transition-colors hover:border-[#1D4ED8]/50 hover:bg-slate-50/50"
+          className="flex items-center gap-3 rounded-[12px] border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#1D4ED8]/50 hover:bg-slate-50/50"
         >
-          <BookOpen className="h-5 w-5 text-[#1D4ED8]" />
-          <p className="text-sm font-semibold text-slate-900">Manage Course Materials</p>
-          <p className="text-xs text-slate-600">
-            Share lecture notes, e-books, and lab manuals directly with verified students.
-          </p>
+          <BookOpen className="h-5 w-5 shrink-0 text-[#1D4ED8]" />
+          <p className="text-sm font-semibold text-slate-900">Course Materials</p>
         </button>
       </div>
     </div>

@@ -89,6 +89,88 @@ export function verifySessionToken(token: string): SessionTokenPayload | null {
   }
 }
 
+export interface OtpSetupTokenPayload {
+  purpose: 'otp_password_setup';
+  otpId: number;
+  role: 'student' | 'teacher';
+  universityId: string;
+  exp: number;
+}
+
+const OTP_SETUP_TOKEN_TTL_MS = 1000 * 60 * 10; // 10 minutes
+const OTP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateOneTimePassword(): string {
+  let raw = '';
+  for (let i = 0; i < 8; i += 1) {
+    raw += OTP_ALPHABET[crypto.randomInt(0, OTP_ALPHABET.length)];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+
+export function normalizeOneTimePassword(raw: string): string {
+  return raw.replace(/[\s-]+/g, '').toUpperCase();
+}
+
+export function signOtpSetupToken(
+  otpId: number,
+  role: 'student' | 'teacher',
+  universityId: string
+): string {
+  const payload: OtpSetupTokenPayload = {
+    purpose: 'otp_password_setup',
+    otpId,
+    role,
+    universityId,
+    exp: Date.now() + OTP_SETUP_TOKEN_TTL_MS,
+  };
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`otp:${body}`)
+    .digest('base64url');
+  return `${body}.${signature}`;
+}
+
+export function verifyOtpSetupToken(token: string): OtpSetupTokenPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, providedSig] = parts;
+  if (!body || !providedSig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`otp:${body}`)
+    .digest('base64url');
+
+  const providedBuf = Buffer.from(providedSig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (providedBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(providedBuf, expectedBuf)) return null;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(body, 'base64url').toString('utf8')
+    ) as OtpSetupTokenPayload;
+    if (
+      parsed.purpose !== 'otp_password_setup' ||
+      typeof parsed.otpId !== 'number' ||
+      !Number.isInteger(parsed.otpId) ||
+      parsed.otpId <= 0 ||
+      (parsed.role !== 'student' && parsed.role !== 'teacher') ||
+      typeof parsed.universityId !== 'string' ||
+      parsed.universityId.length === 0 ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp < Date.now()
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizeDownloadFilename(rawName: string): string {
   const base = path.basename(rawName).replace(/[\r\n"\\/:*?<>|]+/g, '_').trim();
   return base.length > 0 ? base.slice(0, 140) : 'document.pdf';

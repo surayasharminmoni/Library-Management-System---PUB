@@ -178,20 +178,15 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   return (
     <div className="space-y-6">
       {/* Quick Actions Bar */}
-      <div className="flex flex-col gap-3 rounded-[12px] border border-indigo-100 bg-gradient-to-r from-white via-indigo-50/40 to-sky-50/50 p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-sm font-semibold text-[#1E293B]">
-            Library Operations Overview
-          </h2>
-          <p className="text-xs text-[#1E293B]/65">
-            Real-time circulation, reservations, inventory, and deadline metrics
-          </p>
-        </div>
+      <div className="flex flex-col gap-3 rounded-[12px] border border-slate-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="text-sm font-semibold text-slate-900">
+          Library Operations
+        </h2>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => onNavigate('issue-return')}
-            className="inline-flex items-center gap-1.5 rounded-[10px] bg-gradient-to-r from-[#4F46E5] to-violet-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition-all hover:opacity-95 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#1D4ED8] px-3.5 py-2 text-xs font-medium text-white shadow-xs transition-colors hover:bg-[#1E40AF] whitespace-nowrap"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
             <span>Issue / Return Book</span>
@@ -199,17 +194,17 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           <button
             type="button"
             onClick={() => onNavigate('books')}
-            className="inline-flex items-center gap-1.5 rounded-[10px] border border-indigo-200/70 bg-white px-3.5 py-2 text-xs font-medium text-[#1E293B] transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:border-blue-300 hover:bg-blue-50/50 whitespace-nowrap"
           >
-            <Plus className="h-3.5 w-3.5 text-[#4F46E5]" />
+            <Plus className="h-3.5 w-3.5 text-[#1D4ED8]" />
             <span>Manage Books</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('members')}
-            className="inline-flex items-center gap-1.5 rounded-[10px] border border-indigo-200/70 bg-white px-3.5 py-2 text-xs font-medium text-[#1E293B] transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:border-blue-300 hover:bg-blue-50/50 whitespace-nowrap"
           >
-            <UserPlus className="h-3.5 w-3.5 text-[#4F46E5]" />
+            <UserPlus className="h-3.5 w-3.5 text-[#1D4ED8]" />
             <span>Manage Members</span>
           </button>
         </div>
@@ -322,17 +317,12 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         {/* Monthly Borrowing Activity */}
         <div className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5">
           <div className="mb-4 flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-semibold text-[#1E293B]">
-                Monthly Borrowing Activity
-              </h3>
-              <p className="text-xs text-[#1E293B]/60">
-                Books issued vs. returned over the past 6 months
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold text-[#1E293B]">
+              Monthly Borrowing Activity
+            </h3>
             <div className="flex items-center gap-4 text-xs text-[#1E293B]/70">
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-[#4F46E5]" />
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#1D4ED8]" />
                 Issued
               </span>
               <span className="flex items-center gap-1.5">
@@ -367,7 +357,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
                     color: '#1E293B',
                   }}
                 />
-                <Bar dataKey="issued" name="Issued" fill="#4F46E5" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="issued" name="Issued" fill="#1D4ED8" radius={[6, 6, 0, 0]} maxBarSize={28} />
                 <Bar dataKey="returned" name="Returned" fill="#10B981" radius={[6, 6, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
@@ -377,18 +367,13 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         {/* Category Distribution */}
         <div className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5">
           <div className="mb-4 flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-semibold text-[#1E293B]">
-                Book Category Distribution
-              </h3>
-              <p className="text-xs text-[#1E293B]/60">
-                Total copies stocked across catalog categories
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold text-[#1E293B]">
+              Book Category Distribution
+            </h3>
             <button
               type="button"
               onClick={() => onNavigate('categories')}
-              className="text-xs font-medium text-[#4F46E5] hover:underline whitespace-nowrap"
+              className="text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap"
             >
               View Categories
             </button>

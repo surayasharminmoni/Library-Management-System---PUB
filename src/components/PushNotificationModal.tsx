@@ -61,8 +61,7 @@ export function PushNotificationModal() {
         {
           icon: MailCheck,
           title: 'Follow-up & Notice Confirmations',
-          detail:
-            'Synchronized directly with your Firebase Firestore database across admin and member sessions.',
+          detail: 'Receive updates on library notices and reminders.',
         },
       ]
     : [
@@ -136,7 +135,7 @@ export function PushNotificationModal() {
               </button>
 
               <div className="flex items-start gap-3.5 pr-8">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[#4F46E5] text-white">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[#1D4ED8] text-white">
                   {permission === 'denied' ? (
                     <BellOff className="h-5 w-5" />
                   ) : (
@@ -144,13 +143,13 @@ export function PushNotificationModal() {
                   )}
                 </div>
                 <div>
-                  <p className="text-[11px] font-medium text-indigo-300">
+                  <p className="text-[11px] font-medium text-blue-300">
                     {db.settings.libraryName} · {isAdmin ? 'Admin Console' : 'Member Portal'}
                   </p>
                   <h2 className="mt-0.5 text-base font-bold tracking-tight text-white">
                     {isActive
                       ? 'Push Notifications Active'
-                      : 'Allow Real-Time Push Notifications'}
+                      : 'Enable Push Notifications'}
                   </h2>
                 </div>
               </div>
@@ -164,7 +163,7 @@ export function PushNotificationModal() {
                   <div>
                     <p className="font-semibold">Browser push alerts are enabled</p>
                     <p className="mt-0.5 text-emerald-800/80">
-                      New library notifications from Firestore will appear immediately on this device.
+                      New notifications will appear on this device.
                     </p>
                   </div>
                 </div>

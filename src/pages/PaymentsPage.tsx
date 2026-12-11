@@ -5,7 +5,6 @@ import {
   Download,
   FileDown,
   FileText,
-  Info,
   Printer,
   Search,
 } from 'lucide-react';
@@ -174,23 +173,6 @@ export function PaymentsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Demo Notice */}
-      <div className="flex items-start gap-3.5 rounded-[12px] border border-sky-200 bg-sky-50/50 p-4 shadow-xs">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-sky-100 text-sky-600">
-          <Info className="h-4 w-4" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-sky-900">
-            Simulated Payment Flow
-          </p>
-          <p className="mt-0.5 text-justify text-xs leading-relaxed text-[#1E293B]/75">
-            Fine settlement records are saved in real time to the Firebase
-            Firestore database. No real payment gateway is connected and no real
-            money is transferred.
-          </p>
-        </div>
-      </div>
-
       {/* Metrics */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-[12px] border border-rose-100 bg-gradient-to-br from-white to-rose-50/40 p-4">
@@ -203,7 +185,7 @@ export function PaymentsPage() {
           </p>
         </div>
         <div className="rounded-[12px] border border-emerald-100 bg-gradient-to-br from-white to-emerald-50/40 p-4">
-          <p className="text-xs text-[#1E293B]/65">Total Collected (Demo)</p>
+          <p className="text-xs text-[#1E293B]/65">Total Collected</p>
           <p className="mt-2 text-2xl font-bold tabular-nums text-emerald-600">
             {formatCurrency(totalCollected, db.settings.currencySymbol)}
           </p>
@@ -211,15 +193,15 @@ export function PaymentsPage() {
             {paidPayments.length} settled transaction(s)
           </p>
         </div>
-        <div className="flex flex-col justify-between rounded-[12px] border border-indigo-100 bg-gradient-to-br from-white to-indigo-50/40 p-4">
-          <p className="text-xs text-[#1E293B]/65">Print & Export Ledger</p>
+        <div className="flex flex-col justify-between rounded-[12px] border border-slate-200 bg-white p-4">
+          <p className="text-xs text-[#1E293B]/65">Print &amp; Export Ledger</p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={handleExportPayments}
-              className="inline-flex items-center gap-1 rounded-[8px] border border-indigo-200/80 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1E293B] hover:border-indigo-300 hover:bg-indigo-50/60 whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-[8px] border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1E293B] hover:border-blue-300 hover:bg-blue-50/60 whitespace-nowrap"
             >
-              <Download className="h-3.5 w-3.5 text-[#4F46E5]" />
+              <Download className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>CSV</span>
             </button>
             <button
@@ -242,7 +224,7 @@ export function PaymentsPage() {
             <button
               type="button"
               onClick={handlePrintLedger}
-              className="inline-flex items-center gap-1 rounded-[8px] bg-[#4F46E5] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#4F46E5]/90 whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-[8px] bg-[#1D4ED8] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] whitespace-nowrap"
             >
               <Printer className="h-3.5 w-3.5" />
               <span>Print</span>
@@ -356,10 +338,10 @@ export function PaymentsPage() {
                           <button
                             type="button"
                             onClick={() => setPayingRecord(p)}
-                            className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#4F46E5] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#4F46E5]/90"
+                            className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#1D4ED8] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
                           >
                             <CreditCard className="h-3.5 w-3.5" />
-                            <span>Pay (Demo)</span>
+                            <span>Pay</span>
                           </button>
                         ) : (
                           <span className="text-xs text-[#1E293B]/45">
@@ -382,12 +364,11 @@ export function PaymentsPage() {
         </div>
       )}
 
-      {/* Demo Payment Checkout Modal */}
+      {/* Payment Checkout Modal */}
       <Modal
         open={Boolean(payingRecord)}
         onClose={() => setPayingRecord(null)}
         title="Fine Payment Checkout"
-        subtitle="Simulated fine payment recorded in real time to Firebase Firestore."
       >
         {payingRecord && (() => {
           const member = db.members.find((m) => m.id === payingRecord.memberId);
@@ -428,12 +409,12 @@ export function PaymentsPage() {
 
               <div>
                 <label className="block text-xs font-medium text-[#1E293B]">
-                  Simulated Payment Method
+                  Payment Method
                 </label>
                 <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                  className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#1D4ED8] focus:bg-white"
                 >
                   <option value="bKash (Personal / Merchant)">
                     bKash (Personal / Merchant)
@@ -459,9 +440,9 @@ export function PaymentsPage() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-[10px] bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-[#4F46E5]/90"
+                  className="rounded-[10px] bg-[#1D4ED8] px-4 py-2 text-xs font-medium text-white hover:bg-[#1E40AF]"
                 >
-                  Confirm Demo Payment
+                  Confirm Payment
                 </button>
               </div>
             </form>

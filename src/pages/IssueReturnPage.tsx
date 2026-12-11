@@ -176,15 +176,9 @@ export function IssueReturnPage() {
       {/* Issue Book Panel */}
       <div className="rounded-[12px] border border-slate-200 bg-white p-5">
         <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Issue Book to Member
-            </h2>
-            <p className="text-xs text-slate-500">
-              Select Member first to unlock Book &amp; Dates · Default loan duration is {db.settings.borrowingDurationDays} days ·
-              Max {db.settings.maxBooksPerMember} active books per member
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-slate-900">
+            Issue Book to Member
+          </h2>
           <span className="text-xs font-semibold text-emerald-700 tabular-nums">
             {availableBooks.length} title(s) available
           </span>
@@ -327,14 +321,9 @@ export function IssueReturnPage() {
               <span className="flex h-7 w-7 items-center justify-center rounded-[8px] bg-amber-100 text-amber-700">
                 <BookmarkCheck className="h-4 w-4" />
               </span>
-              <div>
-                <h3 className="text-sm font-semibold text-[#1E293B]">
-                  Active Book Holds Queue ({activeHolds.length})
-                </h3>
-                <p className="text-xs text-[#1E293B]/60">
-                  Fulfill queued holds as soon as a copy becomes available on the shelf
-                </p>
-              </div>
+              <h3 className="text-sm font-semibold text-[#1E293B]">
+                Active Book Holds Queue ({activeHolds.length})
+              </h3>
             </div>
           </div>
           <div className="divide-y divide-[#1E293B]/10">

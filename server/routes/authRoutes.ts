@@ -2,23 +2,48 @@ import { Router } from 'express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.ts';
-import { hashPassword, signSessionToken, verifyPassword } from '../security.ts';
+import {
+  hashPassword,
+  normalizeOneTimePassword,
+  signOtpSetupToken,
+  signSessionToken,
+  verifyOtpSetupToken,
+  verifyPassword,
+} from '../security.ts';
 import { getSanitizedUserById, requireAuth } from '../middleware.ts';
 import type { AuthedRequest } from '../middleware.ts';
 
 export const authRouter = Router();
+
+function toSqliteUtcNow(): string {
+  return new Date().toISOString().replace('T', ' ').slice(0, 19);
+}
 
 const checkUmsSchema = z.object({
   role: z.enum(['student', 'teacher']),
   universityId: z.string().trim().min(3, 'Enter a valid University ID.').max(40),
 });
 
-const registerSchema = z
+const verifyOtpSchema = z.object({
+  role: z.enum(['student', 'teacher']),
+  universityId: z.string().trim().min(3, 'Enter a valid University ID.').max(40),
+  otp: z.string().trim().min(4, 'Enter the One-Time Password provided by Admin.').max(32),
+});
+
+const strongPasswordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters long.')
+  .max(128, 'Password must not exceed 128 characters.')
+  .regex(/[A-Z]/, 'Password must contain at least one uppercase letter (A-Z).')
+  .regex(/[a-z]/, 'Password must contain at least one lowercase letter (a-z).')
+  .regex(/[0-9]/, 'Password must contain at least one number (0-9).')
+  .regex(/[^A-Za-z0-9\s]/, 'Password must contain at least one special character (e.g., !@#$%^&*).');
+
+const completeOtpSetupSchema = z
   .object({
-    role: z.enum(['student', 'teacher']),
-    universityId: z.string().trim().min(3, 'University ID is required.').max(40),
-    password: z.string().min(6, 'Password must be at least 6 characters.').max(128),
-    confirmPassword: z.string().min(6).max(128),
+    setupToken: z.string().trim().min(10, 'Verification session expired. Verify OTP again.').max(512),
+    password: strongPasswordSchema,
+    confirmPassword: z.string().min(8, 'Confirm your password.').max(128),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match.',
@@ -28,14 +53,16 @@ const registerSchema = z
 const loginSchema = z.object({
   identifier: z.string().trim().min(2, 'Enter your University ID or Email.').max(120),
   password: z.string().min(1, 'Password is required.').max(128),
+  portal: z.enum(['user', 'admin']).optional(),
+  role: z.enum(['student', 'teacher', 'admin']).optional(),
 });
 
 const setupAdminSchema = z
   .object({
     fullName: z.string().trim().min(2, 'Full name is required.').max(100),
     email: z.string().trim().email('Enter a valid email address.').max(120),
-    password: z.string().min(8, 'Admin password must be at least 8 characters.').max(128),
-    confirmPassword: z.string().min(8).max(128),
+    password: strongPasswordSchema,
+    confirmPassword: z.string().min(8, 'Confirm your password.').max(128),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match.',
@@ -307,44 +334,218 @@ authRouter.post('/check-ums', (req, res: Response) => {
   });
 });
 
-// Student & Teacher registration with UMS verification + scrypt password hashing
-authRouter.post('/register', (req, res: Response) => {
-  const parsed = registerSchema.safeParse(req.body);
+// Step 1 of user onboarding/reset: Verify Admin-issued One-Time Password (OTP)
+authRouter.post('/verify-otp', (req, res: Response) => {
+  const parsed = verifyOtpSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
-      error: parsed.error.issues[0]?.message || 'Invalid registration details.',
+      status: 'Invalid ID',
+      error: parsed.error.issues[0]?.message || 'Enter your ID and One-Time Password.',
     });
     return;
   }
 
-  const { role, universityId, password } = parsed.data;
+  const { role, universityId, otp } = parsed.data;
 
-  const existingUser = db
-    .prepare('SELECT id, verification_status FROM users WHERE lower(university_id) = lower(?) LIMIT 1')
-    .get(universityId) as { id: number; verification_status: string } | undefined;
+  let canonicalId = '';
+  let profile: {
+    universityId: string;
+    fullName: string;
+    email: string;
+    facultyName: string;
+    departmentName: string;
+    programName?: string;
+    batchName?: string;
+    section?: string;
+    designation?: string;
+    umsStatus: string;
+  };
 
-  if (existingUser) {
-    res.status(409).json({
-      status: existingUser.verification_status,
-      error: `Account already registered for ID "${universityId}" (Status: ${existingUser.verification_status}).`,
+  if (role === 'student') {
+    const student = lookupUmsStudent(universityId);
+    if (!student) {
+      res.status(404).json({
+        status: 'Invalid ID',
+        error: 'Invalid ID — No student matching this ID was found in UMS.',
+      });
+      return;
+    }
+    canonicalId = student.student_id;
+    profile = {
+      universityId: student.student_id,
+      fullName: student.full_name,
+      email: student.email,
+      facultyName: student.faculty_name,
+      departmentName: student.department_name,
+      programName: student.program_name,
+      batchName: student.batch_name,
+      section: student.section,
+      umsStatus: student.status,
+    };
+  } else {
+    const teacher = lookupUmsTeacher(universityId);
+    if (!teacher) {
+      res.status(404).json({
+        status: 'Invalid ID',
+        error: 'Invalid ID — No teacher matching this ID was found in UMS.',
+      });
+      return;
+    }
+    canonicalId = teacher.teacher_id;
+    profile = {
+      universityId: teacher.teacher_id,
+      fullName: teacher.full_name,
+      email: teacher.email,
+      facultyName: teacher.faculty_name,
+      departmentName: teacher.department_name,
+      designation: teacher.designation,
+      umsStatus: teacher.status,
+    };
+  }
+
+  const otpRow = db
+    .prepare(
+      `SELECT id, otp_hash, attempts, max_attempts, expires_at
+       FROM one_time_passwords
+       WHERE role = ? AND lower(university_id) = lower(?) AND used_at IS NULL
+       ORDER BY id DESC
+       LIMIT 1`
+    )
+    .get(role, canonicalId) as
+    | {
+        id: number;
+        otp_hash: string;
+        attempts: number;
+        max_attempts: number;
+        expires_at: string;
+      }
+    | undefined;
+
+  if (!otpRow) {
+    res.status(401).json({
+      status: 'Invalid ID',
+      error: 'No active One-Time Password found. Request one from Admin.',
+    });
+    return;
+  }
+
+  if (otpRow.expires_at <= toSqliteUtcNow()) {
+    res.status(401).json({
+      status: 'Invalid ID',
+      error: 'One-Time Password has expired. Request a new one from Admin.',
+    });
+    return;
+  }
+
+  if (otpRow.attempts >= otpRow.max_attempts) {
+    res.status(429).json({
+      status: 'Invalid ID',
+      error: 'Too many invalid attempts. Request a new One-Time Password from Admin.',
+    });
+    return;
+  }
+
+  const normalizedOtp = normalizeOneTimePassword(otp);
+  if (!verifyPassword(normalizedOtp, otpRow.otp_hash)) {
+    db.prepare('UPDATE one_time_passwords SET attempts = attempts + 1 WHERE id = ?').run(otpRow.id);
+    const remaining = Math.max(0, otpRow.max_attempts - (otpRow.attempts + 1));
+    res.status(401).json({
+      status: 'Invalid ID',
+      error:
+        remaining > 0
+          ? `Invalid One-Time Password (${remaining} attempt${remaining === 1 ? '' : 's'} remaining).`
+          : 'Too many invalid attempts. Request a new One-Time Password from Admin.',
+    });
+    return;
+  }
+
+  const setupToken = signOtpSetupToken(otpRow.id, role, canonicalId);
+  res.status(200).json({
+    status: 'Verified',
+    message: 'Verified — One-Time Password confirmed. Set your new password below.',
+    setupToken,
+    profile,
+  });
+});
+
+// Step 2 of user onboarding/reset: Consume OTP atomically & set new password + confirm password
+authRouter.post('/complete-otp-setup', (req, res: Response) => {
+  const parsed = completeOtpSetupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      status: 'Invalid ID',
+      error: parsed.error.issues[0]?.message || 'Invalid password details.',
+    });
+    return;
+  }
+
+  const { setupToken, password } = parsed.data;
+  const tokenPayload = verifyOtpSetupToken(setupToken);
+  if (!tokenPayload) {
+    res.status(401).json({
+      status: 'Invalid ID',
+      error: 'OTP verification session expired. Please verify your One-Time Password again.',
+    });
+    return;
+  }
+
+  const consumeResult = db
+    .prepare(
+      `UPDATE one_time_passwords
+       SET used_at = datetime('now')
+       WHERE id = ?
+         AND role = ?
+         AND lower(university_id) = lower(?)
+         AND used_at IS NULL
+         AND attempts < max_attempts
+         AND expires_at > datetime('now')`
+    )
+    .run(tokenPayload.otpId, tokenPayload.role, tokenPayload.universityId);
+
+  if (consumeResult.changes !== 1) {
+    res.status(401).json({
+      status: 'Invalid ID',
+      error: 'One-Time Password has already been used or expired. Request a new one from Admin.',
     });
     return;
   }
 
   const passwordHash = hashPassword(password);
+  const existingUser = db
+    .prepare('SELECT id, role FROM users WHERE lower(university_id) = lower(?) LIMIT 1')
+    .get(tokenPayload.universityId) as { id: number; role: string } | undefined;
 
-  if (role === 'student') {
-    const student = lookupUmsStudent(universityId);
-    if (!student) {
-      res.status(400).json({
+  if (existingUser) {
+    if (existingUser.role !== tokenPayload.role) {
+      res.status(403).json({
         status: 'Invalid ID',
-        error: 'Invalid ID — Student ID does not exist in UMS records.',
+        error: 'Account role mismatch. Contact Library Administration.',
       });
       return;
     }
 
-    const verificationStatus: 'Verified' | 'Pending' =
-      student.status === 'Active' ? 'Verified' : 'Pending';
+    db.prepare(
+      `UPDATE users
+       SET password_hash = ?, verification_status = 'Verified', ums_matched = 1, verified_at = datetime('now')
+       WHERE id = ?`
+    ).run(passwordHash, existingUser.id);
+
+    res.status(200).json({
+      status: 'Verified',
+      message: 'Verified — New password set successfully. You can now sign in.',
+    });
+    return;
+  }
+
+  if (tokenPayload.role === 'student') {
+    const student = lookupUmsStudent(tokenPayload.universityId);
+    if (!student) {
+      res.status(404).json({
+        status: 'Invalid ID',
+        error: 'Invalid ID — Student record no longer exists in UMS.',
+      });
+      return;
+    }
 
     try {
       db.prepare(
@@ -352,49 +553,40 @@ authRouter.post('/register', (req, res: Response) => {
           role, university_id, full_name, email, phone, password_hash,
           verification_status, ums_matched, faculty_id, department_id,
           program_id, batch_id, section, verified_at
-        ) VALUES ('student', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`
+        ) VALUES ('student', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, ?, ?, datetime('now'))`
       ).run(
         student.student_id,
         student.full_name,
         student.email.toLowerCase(),
         student.phone,
         passwordHash,
-        verificationStatus,
         student.faculty_id,
         student.department_id,
         student.program_id,
         student.batch_id,
-        student.section,
-        verificationStatus === 'Verified' ? new Date().toISOString() : null
+        student.section
       );
 
       res.status(201).json({
-        status: verificationStatus,
-        message:
-          verificationStatus === 'Verified'
-            ? `Verified — Student account for ${student.full_name} (${student.student_id}) is verified through UMS. You can now sign in.`
-            : `Pending — Student ID ${student.student_id} matched UMS (${student.status}), so your account is pending Library Admin approval before login is enabled.`,
+        status: 'Verified',
+        message: `Verified — Account activated for ${student.full_name}. You can now sign in with your new password.`,
       });
       return;
     } catch (err) {
-      console.error('[auth/register/student]', err);
-      res.status(409).json({ error: 'Unable to complete registration. Email or ID may already be in use.' });
+      console.error('[auth/complete-otp-setup/student]', err);
+      res.status(409).json({ error: 'Unable to activate account. Email or ID may already be in use.' });
       return;
     }
   }
 
-  // Teacher registration
-  const teacher = lookupUmsTeacher(universityId);
+  const teacher = lookupUmsTeacher(tokenPayload.universityId);
   if (!teacher) {
-    res.status(400).json({
+    res.status(404).json({
       status: 'Invalid ID',
-      error: 'Invalid ID — Teacher ID does not exist in UMS records.',
+      error: 'Invalid ID — Teacher record no longer exists in UMS.',
     });
     return;
   }
-
-  const verificationStatus: 'Verified' | 'Pending' =
-    teacher.status === 'Active' ? 'Verified' : 'Pending';
 
   try {
     db.prepare(
@@ -402,31 +594,34 @@ authRouter.post('/register', (req, res: Response) => {
         role, university_id, full_name, email, phone, password_hash,
         verification_status, ums_matched, faculty_id, department_id,
         designation, verified_at
-      ) VALUES ('teacher', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
+      ) VALUES ('teacher', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, datetime('now'))`
     ).run(
       teacher.teacher_id,
       teacher.full_name,
       teacher.email.toLowerCase(),
       teacher.phone,
       passwordHash,
-      verificationStatus,
       teacher.faculty_id,
       teacher.department_id,
-      teacher.designation,
-      verificationStatus === 'Verified' ? new Date().toISOString() : null
+      teacher.designation
     );
 
     res.status(201).json({
-      status: verificationStatus,
-      message:
-        verificationStatus === 'Verified'
-          ? `Verified — Teacher account for ${teacher.full_name} (${teacher.teacher_id}) is verified through UMS. You can now sign in.`
-          : `Pending — Teacher ID ${teacher.teacher_id} matched UMS (${teacher.status}), so your account is pending Library Admin approval before login is enabled.`,
+      status: 'Verified',
+      message: `Verified — Account activated for ${teacher.full_name}. You can now sign in with your new password.`,
     });
   } catch (err) {
-    console.error('[auth/register/teacher]', err);
-    res.status(409).json({ error: 'Unable to complete registration. Email or ID may already be in use.' });
+    console.error('[auth/complete-otp-setup/teacher]', err);
+    res.status(409).json({ error: 'Unable to activate account. Email or ID may already be in use.' });
   }
+});
+
+// Direct self-registration without an Admin OTP is disabled
+authRouter.post('/register', (_req, res: Response) => {
+  res.status(403).json({
+    status: 'Pending',
+    error: 'Admin One-Time Password is required. Verify your Admin OTP to set a new password.',
+  });
 });
 
 // Unified Verified Login for Student, Teacher, and Admin
@@ -439,15 +634,26 @@ authRouter.post('/login', (req, res: Response) => {
     return;
   }
 
-  const { identifier, password } = parsed.data;
-  const userRow = db
-    .prepare(
-      `SELECT id, role, university_id, password_hash, verification_status
-       FROM users
-       WHERE lower(university_id) = lower(?) OR lower(email) = lower(?)
-       LIMIT 1`
-    )
-    .get(identifier, identifier) as
+  const { identifier, password, portal, role } = parsed.data;
+  const userRow = (
+    portal === 'admin'
+      ? db
+          .prepare(
+            `SELECT id, role, university_id, password_hash, verification_status
+             FROM users
+             WHERE role = 'admin' AND lower(email) = lower(?)
+             LIMIT 1`
+          )
+          .get(identifier)
+      : db
+          .prepare(
+            `SELECT id, role, university_id, password_hash, verification_status
+             FROM users
+             WHERE lower(university_id) = lower(?) OR lower(email) = lower(?)
+             LIMIT 1`
+          )
+          .get(identifier, identifier)
+  ) as
     | {
         id: number;
         role: 'student' | 'teacher' | 'admin';
@@ -457,10 +663,19 @@ authRouter.post('/login', (req, res: Response) => {
       }
     | undefined;
 
-  if (!userRow || !verifyPassword(password, userRow.password_hash)) {
+  if (
+    !userRow ||
+    (portal === 'user' && userRow.role === 'admin') ||
+    (portal === 'admin' && userRow.role !== 'admin') ||
+    (role && userRow.role !== role) ||
+    !verifyPassword(password, userRow.password_hash)
+  ) {
     res.status(401).json({
       status: 'Invalid ID',
-      error: 'Invalid credentials. Verify your Student/Teacher ID (or Email) and password.',
+      error:
+        portal === 'admin'
+          ? 'Invalid admin email or password.'
+          : 'Invalid credentials. Check your ID and password.',
     });
     return;
   }

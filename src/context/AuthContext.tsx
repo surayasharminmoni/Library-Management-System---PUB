@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { ApiAuthUser, UmsCheckResult, UmsTaxonomy } from '../types/library';
+import type { ApiAuthUser, OtpVerifyResult, UmsCheckResult, UmsTaxonomy } from '../types/library';
 
 export interface SampleUmsStudent {
   student_id: string;
@@ -41,13 +41,27 @@ interface AuthContextValue {
   refreshBootstrapStatus: () => Promise<void>;
   refreshTaxonomy: () => Promise<void>;
   checkUmsId: (role: 'student' | 'teacher', universityId: string) => Promise<UmsCheckResult>;
+  verifyAdminOtp: (input: {
+    role: 'student' | 'teacher';
+    universityId: string;
+    otp: string;
+  }) => Promise<OtpVerifyResult>;
+  completeOtpPasswordSetup: (input: {
+    setupToken: string;
+    password: string;
+    confirmPassword: string;
+  }) => Promise<AuthActionResult>;
   registerUser: (input: {
     role: 'student' | 'teacher';
     universityId: string;
     password: string;
     confirmPassword: string;
   }) => Promise<AuthActionResult>;
-  loginUser: (identifier: string, password: string) => Promise<AuthActionResult>;
+  loginUser: (
+    identifier: string,
+    password: string,
+    options?: { portal?: 'user' | 'admin'; role?: 'student' | 'teacher' | 'admin' }
+  ) => Promise<AuthActionResult>;
   setupInitialAdmin: (input: {
     fullName: string;
     email: string;
@@ -178,6 +192,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const verifyAdminOtp = useCallback(
+    async (input: {
+      role: 'student' | 'teacher';
+      universityId: string;
+      otp: string;
+    }): Promise<OtpVerifyResult> => {
+      const res = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json()) as {
+        status?: 'Verified' | 'Pending' | 'Invalid ID';
+        message?: string;
+        error?: string;
+        setupToken?: string;
+        profile?: UmsCheckResult['profile'];
+      };
+      if (!res.ok || !data.setupToken) {
+        return {
+          ok: false,
+          status: data.status || 'Invalid ID',
+          message: data.error || data.message || 'Invalid or expired One-Time Password.',
+        };
+      }
+      return {
+        ok: true,
+        status: data.status || 'Verified',
+        message: data.message || 'One-Time Password verified.',
+        setupToken: data.setupToken,
+        profile: data.profile,
+      };
+    },
+    []
+  );
+
+  const completeOtpPasswordSetup = useCallback(
+    async (input: {
+      setupToken: string;
+      password: string;
+      confirmPassword: string;
+    }): Promise<AuthActionResult> => {
+      const res = await fetch('/api/auth/complete-otp-setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json()) as {
+        status?: 'Verified' | 'Pending' | 'Invalid ID';
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: data.status || 'Invalid ID',
+          message: data.error || data.message || 'Unable to set new password.',
+        };
+      }
+      void refreshBootstrapStatus();
+      return {
+        ok: true,
+        status: data.status || 'Verified',
+        message: data.message || 'New password set successfully.',
+      };
+    },
+    [refreshBootstrapStatus]
+  );
+
   const registerUser = useCallback(
     async (input: {
       role: 'student' | 'teacher';
@@ -213,11 +296,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginUser = useCallback(
-    async (identifier: string, password: string): Promise<AuthActionResult> => {
+    async (
+      identifier: string,
+      password: string,
+      options?: { portal?: 'user' | 'admin'; role?: 'student' | 'teacher' | 'admin' }
+    ): Promise<AuthActionResult> => {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({
+          identifier,
+          password,
+          portal: options?.portal,
+          role: options?.role,
+        }),
       });
       const data = (await res.json()) as {
         status?: 'Verified' | 'Pending' | 'Invalid ID';
@@ -300,6 +392,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshBootstrapStatus,
         refreshTaxonomy,
         checkUmsId,
+        verifyAdminOtp,
+        completeOtpPasswordSetup,
         registerUser,
         loginUser,
         setupInitialAdmin,

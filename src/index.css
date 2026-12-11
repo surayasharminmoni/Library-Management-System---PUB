@@ -13,6 +13,10 @@
     --color-text-muted: #475569;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: #F4F7FA;
@@ -34,12 +38,23 @@
     cursor: pointer;
   }
 
-  button:not(:disabled) {
-    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  button:not(:disabled),
+  a[href] {
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  input,
+  select,
+  textarea {
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   button:not(:disabled):active {
@@ -53,9 +68,9 @@
     cursor: not-allowed;
   }
 
-  select:disabled,
-  input:disabled,
-  textarea:disabled {
+  select:disabled:not(.auth-glass-field),
+  input:disabled:not(.auth-glass-field),
+  textarea:disabled:not(.auth-glass-field) {
     background-color: #F1F5F9 !important;
     border-color: #E2E8F0 !important;
     color: #94A3B8 !important;

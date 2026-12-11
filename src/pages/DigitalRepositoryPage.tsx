@@ -51,13 +51,11 @@ function StepSelectLabel({
   label,
   unlocked,
   completed,
-  lockedHint,
 }: {
   step: number;
   label: string;
   unlocked: boolean;
   completed: boolean;
-  lockedHint?: string;
 }) {
   return (
     <div className="mb-1 flex items-center justify-between gap-1.5">
@@ -79,11 +77,8 @@ function StepSelectLabel({
         </span>
         <span>{label}</span>
       </span>
-      {!unlocked && lockedHint ? (
-        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-          <Lock className="h-3 w-3" />
-          <span className="truncate">{lockedHint}</span>
-        </span>
+      {!unlocked ? (
+        <Lock className="h-3 w-3 text-slate-400" />
       ) : completed ? (
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
       ) : null}
@@ -346,24 +341,13 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
     <div className="space-y-5">
       {/* Header Banner */}
       <div className="flex flex-col gap-4 rounded-[12px] border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#1D4ED8]">
-            <span>{isELibrary ? 'e-Library Catalog' : 'Digital Library Archive'}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-normal text-slate-500">
-              {isELibrary
-                ? 'e-Books, Journals, Lecture Notes & Course Materials'
-                : 'Theses, Project Reports & Research Papers'}
-            </span>
-          </div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900">
-            {isELibrary
-              ? 'Online Academic e-Library'
-              : 'University Digital Research Repository'}
+        <div>
+          <h2 className="text-base font-bold tracking-tight text-slate-900">
+            {isELibrary ? 'e-Library' : 'Digital Library'}
           </h2>
-          <p className="text-xs text-slate-600">
-            {items.length} item(s) matching filters ·{' '}
-            <span className="font-mono tabular-nums">{totalDownloads}</span> total verified downloads
+          <p className="mt-0.5 text-xs text-slate-500">
+            <span className="font-mono tabular-nums">{items.length}</span> items ·{' '}
+            <span className="font-mono tabular-nums">{totalDownloads}</span> downloads
           </p>
         </div>
 
@@ -460,7 +444,6 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
               label="Department"
               unlocked={filterDeptUnlocked}
               completed={departmentFilter !== ''}
-              lockedHint="Select Faculty first"
             />
             <select
               disabled={!filterDeptUnlocked}
@@ -473,9 +456,7 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
               aria-label="Filter by Department"
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {filterDeptUnlocked ? 'Select Department' : 'Select Faculty first'}
-              </option>
+              <option value="">Select Department</option>
               {filterDepartments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
@@ -487,10 +468,9 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
           <div>
             <StepSelectLabel
               step={3}
-              label="Program"
+              label="Program / Stream"
               unlocked={filterProgUnlocked}
               completed={programFilter !== ''}
-              lockedHint="Select Dept. first"
             />
             <select
               disabled={!filterProgUnlocked}
@@ -499,12 +479,10 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 setProgramFilter(e.target.value);
                 setBatchFilter('');
               }}
-              aria-label="Filter by Program"
+              aria-label="Filter by Program or Stream"
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {filterProgUnlocked ? 'Select Program' : 'Select Department first'}
-              </option>
+              <option value="">Select Program / Stream</option>
               {filterPrograms.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -519,7 +497,6 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
               label="Batch"
               unlocked={filterBatchUnlocked}
               completed={batchFilter !== ''}
-              lockedHint="Select Program first"
             />
             <select
               disabled={!filterBatchUnlocked}
@@ -528,9 +505,7 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
               aria-label="Filter by Batch"
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {filterBatchUnlocked ? 'Select Batch' : 'Select Program first'}
-              </option>
+              <option value="">Select Batch</option>
               {filterBatches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.batch_name} ({b.intake_session})
@@ -662,7 +637,6 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         title={isELibrary ? 'Upload to e-Library' : 'Upload to Digital Library'}
-        subtitle="Select Resource Type and complete Faculty → Department → Program → Batch in order to unlock file upload."
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={(e) => void handleUploadSubmit(e)} className="space-y-4">
@@ -792,7 +766,6 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 label="Faculty"
                 unlocked={formType !== ''}
                 completed={formFacultyId !== ''}
-                lockedHint="Select Type first"
               />
               <select
                 required
@@ -807,7 +780,7 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">{formType ? 'Select Faculty' : 'Select Resource Type first'}</option>
+                <option value="">Select Faculty</option>
                 {taxonomy?.faculties.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
@@ -822,7 +795,6 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 label="Department"
                 unlocked={formDeptUnlocked}
                 completed={formDepartmentId !== ''}
-                lockedHint="Select Faculty first"
               />
               <select
                 required
@@ -836,9 +808,7 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {formDeptUnlocked ? 'Select Department' : 'Select Faculty first'}
-                </option>
+                <option value="">Select Department</option>
                 {formDepartments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -850,10 +820,9 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
             <div>
               <StepSelectLabel
                 step={4}
-                label="Program"
+                label="Program / Stream"
                 unlocked={formProgUnlocked}
                 completed={formProgramId !== ''}
-                lockedHint="Select Dept. first"
               />
               <select
                 required
@@ -866,9 +835,7 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 }}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {formProgUnlocked ? 'Select Program' : 'Select Department first'}
-                </option>
+                <option value="">Select Program / Stream</option>
                 {formPrograms.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -883,7 +850,6 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 label="Batch"
                 unlocked={formBatchUnlocked}
                 completed={formBatchId !== ''}
-                lockedHint="Select Program first"
               />
               <select
                 disabled={!formBatchUnlocked}
@@ -891,9 +857,7 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                 onChange={(e) => setFormBatchId(e.target.value)}
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               >
-                <option value="">
-                  {formBatchUnlocked ? 'Select Batch (or General)' : 'Select Program first'}
-                </option>
+                <option value="">Select Batch</option>
                 <option value="all">All / General</option>
                 {formBatches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -909,18 +873,14 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
                   formBatchUnlocked ? 'text-slate-800' : 'text-slate-400'
                 }`}
               >
-                Abstract / Description
+                Description
               </label>
               <textarea
                 rows={2}
                 disabled={!formBatchUnlocked}
                 value={formDescription}
                 onChange={(e) => setFormDescription(e.target.value)}
-                placeholder={
-                  formBatchUnlocked
-                    ? 'Brief summary of the document or research objectives...'
-                    : 'Select Faculty, Department, and Program first'
-                }
+                placeholder="Brief summary..."
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#1D4ED8]"
               />
             </div>
@@ -928,10 +888,9 @@ export function DigitalRepositoryPage({ scope }: DigitalRepositoryPageProps) {
             <div className="sm:col-span-2">
               <StepSelectLabel
                 step={6}
-                label="Attach Document File (PDF, DOCX, PPTX, TXT, PNG, JPG)"
+                label="File"
                 unlocked={formFileUnlocked}
                 completed={Boolean(formFile)}
-                lockedHint="Complete metadata & Program first"
               />
               <input
                 type="file"

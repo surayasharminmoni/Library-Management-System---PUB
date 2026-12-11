@@ -2,10 +2,19 @@ import { Router } from 'express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.ts';
+import {
+  generateOneTimePassword,
+  hashPassword,
+  normalizeOneTimePassword,
+} from '../security.ts';
 import { requireAuth, requireRoles } from '../middleware.ts';
 import type { AuthedRequest } from '../middleware.ts';
 
 export const umsRouter = Router();
+
+function toSqliteUtc(date: Date): string {
+  return date.toISOString().replace('T', ' ').slice(0, 19);
+}
 
 function parsePositiveInt(value: unknown): number | null {
   if (typeof value !== 'string' || value.trim() === '') return null;
@@ -19,6 +28,8 @@ const createStudentSchema = z.object({
   phone: z.string().trim().min(6, 'Phone number is required.').max(30),
   fatherName: z.string().trim().min(2, "Father's name is required.").max(120),
   fatherPhone: z.string().trim().min(6, "Father's phone number is required.").max(30),
+  motherName: z.string().trim().max(120).optional().default(''),
+  motherPhone: z.string().trim().max(30).optional().default(''),
   email: z.string().trim().email('Valid email address is required.').max(120),
   programId: z.coerce.number().int().positive('Select a program.'),
   batchId: z.coerce.number().int().positive('Select a batch.'),
@@ -28,16 +39,24 @@ const createStudentSchema = z.object({
 
 const createTeacherSchema = z.object({
   teacherId: z.string().trim().min(4, 'Teacher ID is required.').max(30),
+  shortCode: z.string().trim().max(16).optional().default(''),
   fullName: z.string().trim().min(2, 'Teacher name is required.').max(120),
   departmentId: z.coerce.number().int().positive('Select a department.'),
   designation: z.string().trim().min(2, 'Designation is required.').max(80),
   email: z.string().trim().email('Valid email address is required.').max(120),
   phone: z.string().trim().min(6, 'Phone number is required.').max(30),
+  office: z.string().trim().max(160).optional().default(''),
   status: z.enum(['Active', 'On Leave', 'Inactive']),
 });
 
 const verifyUserSchema = z.object({
   verificationStatus: z.enum(['Verified', 'Pending', 'Rejected']),
+});
+
+const issueOtpSchema = z.object({
+  role: z.enum(['student', 'teacher']),
+  universityId: z.string().trim().min(3, 'University ID is required.').max(40),
+  expiresInHours: z.coerce.number().int().min(1).max(168).default(24),
 });
 
 // Relational academic hierarchy for cascading dropdowns (Verified users)
@@ -50,12 +69,12 @@ umsRouter.get('/taxonomy', requireAuth, (_req: AuthedRequest, res: Response) => 
     .all();
   const programs = db
     .prepare(
-      'SELECT id, department_id, code, name, degree_level, duration_years FROM programs ORDER BY name ASC'
+      'SELECT id, department_id, code, name, stream, degree_level, duration_years FROM programs ORDER BY name ASC'
     )
     .all();
   const batches = db
     .prepare(
-      'SELECT id, program_id, batch_name, intake_session, admission_year FROM batches ORDER BY admission_year DESC, batch_name ASC'
+      'SELECT id, program_id, batch_name, intake_session, admission_year FROM batches ORDER BY CAST(batch_name AS INTEGER) ASC, batch_name ASC'
     )
     .all();
   const sections = (
@@ -117,10 +136,10 @@ umsRouter.get(
     }
     if (search) {
       conditions.push(
-        '(lower(s.student_id) LIKE lower(?) OR lower(s.full_name) LIKE lower(?) OR lower(s.phone) LIKE lower(?) OR lower(s.father_name) LIKE lower(?))'
+        '(lower(s.student_id) LIKE lower(?) OR lower(s.full_name) LIKE lower(?) OR lower(s.phone) LIKE lower(?) OR lower(s.father_name) LIKE lower(?) OR lower(s.mother_name) LIKE lower(?))'
       );
       const pattern = `%${search}%`;
-      params.push(pattern, pattern, pattern, pattern);
+      params.push(pattern, pattern, pattern, pattern, pattern);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -133,6 +152,8 @@ umsRouter.get(
           s.phone,
           s.father_name,
           s.father_phone,
+          s.mother_name,
+          s.mother_phone,
           s.email,
           s.section,
           s.status,
@@ -186,7 +207,18 @@ umsRouter.get(
           f.name AS faculty_name,
           d.name AS department_name,
           p.name AS program_name,
-          b.batch_name
+          b.batch_name,
+          (
+            SELECT o.expires_at
+            FROM one_time_passwords o
+            WHERE o.role = u.role
+              AND lower(o.university_id) = lower(u.university_id)
+              AND o.used_at IS NULL
+              AND o.attempts < o.max_attempts
+              AND o.expires_at > datetime('now')
+            ORDER BY o.id DESC
+            LIMIT 1
+          ) AS active_otp_expires_at
         FROM users u
         LEFT JOIN faculties f ON f.id = u.faculty_id
         LEFT JOIN departments d ON d.id = u.department_id
@@ -202,18 +234,33 @@ umsRouter.get(
       .prepare(
         `SELECT
           t.teacher_id,
+          t.short_code,
           t.full_name,
           t.designation,
           t.email,
           t.phone,
+          t.office,
           t.status,
           d.id AS department_id,
           d.name AS department_name,
-          f.name AS faculty_name
+          f.name AS faculty_name,
+          CASE WHEN u.id IS NOT NULL THEN 1 ELSE 0 END AS is_registered,
+          (
+            SELECT o.expires_at
+            FROM one_time_passwords o
+            WHERE o.role = 'teacher'
+              AND lower(o.university_id) = lower(t.teacher_id)
+              AND o.used_at IS NULL
+              AND o.attempts < o.max_attempts
+              AND o.expires_at > datetime('now')
+            ORDER BY o.id DESC
+            LIMIT 1
+          ) AS active_otp_expires_at
         FROM ums_teachers t
         JOIN departments d ON d.id = t.department_id
         JOIN faculties f ON f.id = d.faculty_id
-        ORDER BY t.teacher_id ASC`
+        LEFT JOIN users u ON lower(u.university_id) = lower(t.teacher_id) AND u.role = 'teacher'
+        ORDER BY d.code ASC, t.full_name ASC`
       )
       .all();
 
@@ -225,18 +272,33 @@ umsRouter.get(
           s.phone,
           s.father_name,
           s.father_phone,
+          s.mother_name,
+          s.mother_phone,
           s.email,
           s.section,
           s.status,
           b.batch_name,
           p.name AS program_name,
           d.name AS department_name,
-          f.name AS faculty_name
+          f.name AS faculty_name,
+          CASE WHEN u.id IS NOT NULL THEN 1 ELSE 0 END AS is_registered,
+          (
+            SELECT o.expires_at
+            FROM one_time_passwords o
+            WHERE o.role = 'student'
+              AND lower(o.university_id) = lower(s.student_id)
+              AND o.used_at IS NULL
+              AND o.attempts < o.max_attempts
+              AND o.expires_at > datetime('now')
+            ORDER BY o.id DESC
+            LIMIT 1
+          ) AS active_otp_expires_at
         FROM ums_students s
         JOIN batches b ON b.id = s.batch_id
         JOIN programs p ON p.id = s.program_id
         JOIN departments d ON d.id = p.department_id
         JOIN faculties f ON f.id = d.faculty_id
+        LEFT JOIN users u ON lower(u.university_id) = lower(s.student_id) AND u.role = 'student'
         ORDER BY s.student_id ASC`
       )
       .all();
@@ -312,14 +374,16 @@ umsRouter.post(
     try {
       db.prepare(
         `INSERT INTO ums_students
-         (student_id, full_name, phone, father_name, father_phone, email, program_id, batch_id, section, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (student_id, full_name, phone, father_name, father_phone, mother_name, mother_phone, email, program_id, batch_id, section, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         d.studentId,
         d.fullName,
         d.phone,
         d.fatherName,
         d.fatherPhone,
+        d.motherName,
+        d.motherPhone,
         d.email.toLowerCase(),
         d.programId,
         d.batchId,
@@ -358,15 +422,17 @@ umsRouter.post(
     try {
       db.prepare(
         `INSERT INTO ums_teachers
-         (teacher_id, full_name, department_id, designation, email, phone, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+         (teacher_id, short_code, full_name, department_id, designation, email, phone, office, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         d.teacherId,
+        d.shortCode.toUpperCase(),
         d.fullName,
         d.departmentId,
         d.designation,
         d.email.toLowerCase(),
         d.phone,
+        d.office,
         d.status
       );
       res.status(201).json({ message: `UMS Teacher ${d.fullName} (${d.teacherId}) added.` });
@@ -374,5 +440,100 @@ umsRouter.post(
       console.error('[ums/teachers/create]', err);
       res.status(409).json({ error: 'Teacher ID or email already exists in UMS.' });
     }
+  }
+);
+
+// Admin issue a One-Time Password (OTP) for a UMS Student or Teacher
+umsRouter.post(
+  '/otp/issue',
+  requireAuth,
+  requireRoles('admin'),
+  (req: AuthedRequest, res: Response) => {
+    const parsed = issueOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid OTP request.' });
+      return;
+    }
+
+    const { role, universityId, expiresInHours } = parsed.data;
+
+    let canonicalId = '';
+    let fullName = '';
+    let email = '';
+    let departmentName = '';
+
+    if (role === 'student') {
+      const student = db
+        .prepare(
+          `SELECT s.student_id, s.full_name, s.email, d.name AS department_name
+           FROM ums_students s
+           JOIN programs p ON p.id = s.program_id
+           JOIN departments d ON d.id = p.department_id
+           WHERE lower(s.student_id) = lower(?)
+           LIMIT 1`
+        )
+        .get(universityId) as
+        | { student_id: string; full_name: string; email: string; department_name: string }
+        | undefined;
+
+      if (!student) {
+        res.status(404).json({ error: 'No matching UMS student found for this Student ID.' });
+        return;
+      }
+      canonicalId = student.student_id;
+      fullName = student.full_name;
+      email = student.email;
+      departmentName = student.department_name;
+    } else {
+      const teacher = db
+        .prepare(
+          `SELECT t.teacher_id, t.full_name, t.email, d.name AS department_name
+           FROM ums_teachers t
+           JOIN departments d ON d.id = t.department_id
+           WHERE lower(t.teacher_id) = lower(?)
+           LIMIT 1`
+        )
+        .get(universityId) as
+        | { teacher_id: string; full_name: string; email: string; department_name: string }
+        | undefined;
+
+      if (!teacher) {
+        res.status(404).json({ error: 'No matching UMS teacher found for this Teacher ID.' });
+        return;
+      }
+      canonicalId = teacher.teacher_id;
+      fullName = teacher.full_name;
+      email = teacher.email;
+      departmentName = teacher.department_name;
+    }
+
+    // Invalidate any previous unused OTPs for this user before issuing a new one
+    db.prepare(
+      `UPDATE one_time_passwords
+       SET used_at = datetime('now')
+       WHERE role = ? AND lower(university_id) = lower(?) AND used_at IS NULL`
+    ).run(role, canonicalId);
+
+    const otp = generateOneTimePassword();
+    const otpHash = hashPassword(normalizeOneTimePassword(otp));
+    const expiresDate = new Date(Date.now() + expiresInHours * 60 * 60 * 1000);
+    const expiresAtSqlite = toSqliteUtc(expiresDate);
+
+    db.prepare(
+      `INSERT INTO one_time_passwords (role, university_id, otp_hash, issued_by, expires_at)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(role, canonicalId, otpHash, req.user?.id ?? null, expiresAtSqlite);
+
+    res.status(201).json({
+      otp,
+      role,
+      universityId: canonicalId,
+      fullName,
+      email,
+      departmentName,
+      expiresAt: expiresDate.toISOString(),
+      expiresInHours,
+      message: `One-Time Password issued for ${fullName} (${canonicalId}).`,
+    });
   }
 );

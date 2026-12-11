@@ -11,14 +11,12 @@ function FilterStepHeader({
   label,
   unlocked,
   completed,
-  lockedHint,
   htmlFor,
 }: {
   step: number;
   label: string;
   unlocked: boolean;
   completed: boolean;
-  lockedHint?: string;
   htmlFor: string;
 }) {
   return (
@@ -42,11 +40,8 @@ function FilterStepHeader({
         </span>
         <span>{label}</span>
       </label>
-      {!unlocked && lockedHint ? (
-        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-          <Lock className="h-3 w-3" />
-          <span className="truncate">{lockedHint}</span>
-        </span>
+      {!unlocked ? (
+        <Lock className="h-3 w-3 text-slate-400" />
       ) : completed ? (
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
       ) : null}
@@ -176,8 +171,11 @@ export function BatchStudentReportPage() {
       'Phone Number',
       "Father's Name",
       "Father's Phone",
+      "Mother's Name",
+      "Mother's Phone",
       'Program',
       'Batch',
+      'Session',
       'Section',
       'Status',
     ];
@@ -187,8 +185,11 @@ export function BatchStudentReportPage() {
       r.phone,
       r.father_name,
       r.father_phone,
+      r.mother_name || '',
+      r.mother_phone || '',
       r.program_name,
       r.batch_name,
+      r.intake_session,
       r.section,
       r.status,
     ]);
@@ -222,17 +223,9 @@ export function BatchStudentReportPage() {
         className="no-print space-y-4 rounded-[12px] border border-slate-200 bg-white p-5"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[#1D4ED8]">
-              UMS Reference Report · Pundra University of Science &amp; Technology
-            </p>
-            <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
-              Batch Wise Student Report
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Select filters in order (Faculty → Department → Program → Batch → Section → Status). Each option unlocks after the previous one is selected.
-            </p>
-          </div>
+          <h2 className="text-base font-bold tracking-tight text-slate-900">
+            Batch Wise Student Report
+          </h2>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
@@ -293,7 +286,6 @@ export function BatchStudentReportPage() {
               htmlFor="ums-filter-department"
               unlocked={deptUnlocked}
               completed={departmentId !== ''}
-              lockedHint="Select Faculty first"
             />
             <select
               id="ums-filter-department"
@@ -308,9 +300,7 @@ export function BatchStudentReportPage() {
               }}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {deptUnlocked ? 'Select Department' : 'Select Faculty first'}
-              </option>
+              <option value="">Select Department</option>
               {filteredDepartments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
@@ -322,11 +312,10 @@ export function BatchStudentReportPage() {
           <div>
             <FilterStepHeader
               step={3}
-              label="Program"
+              label="Program / Stream"
               htmlFor="ums-filter-program"
               unlocked={programUnlocked}
               completed={programId !== ''}
-              lockedHint="Select Department first"
             />
             <select
               id="ums-filter-program"
@@ -340,9 +329,7 @@ export function BatchStudentReportPage() {
               }}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {programUnlocked ? 'Select Program' : 'Select Department first'}
-              </option>
+              <option value="">Select Program / Stream</option>
               {filteredPrograms.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -358,7 +345,6 @@ export function BatchStudentReportPage() {
               htmlFor="ums-filter-batch"
               unlocked={batchUnlocked}
               completed={batchId !== ''}
-              lockedHint="Select Program first"
             />
             <select
               id="ums-filter-batch"
@@ -371,9 +357,7 @@ export function BatchStudentReportPage() {
               }}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {batchUnlocked ? 'Select Batch' : 'Select Program first'}
-              </option>
+              <option value="">Select Batch</option>
               {filteredBatches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.batch_name} ({b.intake_session})
@@ -389,7 +373,6 @@ export function BatchStudentReportPage() {
               htmlFor="ums-filter-section"
               unlocked={sectionUnlocked}
               completed={section !== ''}
-              lockedHint="Select Batch first"
             />
             <select
               id="ums-filter-section"
@@ -401,9 +384,7 @@ export function BatchStudentReportPage() {
               }}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {sectionUnlocked ? 'Select Section' : 'Select Batch first'}
-              </option>
+              <option value="">Select Section</option>
               <option value="all">All Sections</option>
               {(taxonomy?.sections || ['A', 'B']).map((sec) => (
                 <option key={sec} value={sec}>
@@ -420,7 +401,6 @@ export function BatchStudentReportPage() {
               htmlFor="ums-filter-status"
               unlocked={statusUnlocked}
               completed={status !== ''}
-              lockedHint="Select Section first"
             />
             <select
               id="ums-filter-status"
@@ -429,9 +409,7 @@ export function BatchStudentReportPage() {
               onChange={(e) => setStatus(e.target.value)}
               className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
             >
-              <option value="">
-                {statusUnlocked ? 'Select Status' : 'Select Section first'}
-              </option>
+              <option value="">Select Status</option>
               <option value="all">All Statuses</option>
               {(taxonomy?.statuses || ['Active', 'Inactive', 'Graduated', 'Suspended']).map(
                 (st) => (
@@ -446,9 +424,7 @@ export function BatchStudentReportPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3.5">
           <p className="text-xs text-slate-600 tabular-nums">
-            <span className="font-semibold text-slate-900">{completedSteps} / 6</span> steps selected
-            {' · '}
-            {selectedFacultyName} / {selectedDeptName} / {selectedProgramName} / {selectedBatchName}
+            <span className="font-semibold text-slate-900">{completedSteps}/6</span> selected
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -502,7 +478,7 @@ export function BatchStudentReportPage() {
             <EmptyState
               icon={Users}
               title="No students match the selected UMS criteria"
-              description="Adjust Faculty, Department, Program, Batch, Section, or Status and click Search."
+              description="Adjust Faculty, Department, Program / Stream, Batch, Section, or Status and click Search."
               actionLabel="Show All Students"
               onAction={handleReset}
             />
@@ -545,11 +521,19 @@ export function BatchStudentReportPage() {
                     <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-800 whitespace-nowrap">
                       {student.phone}
                     </td>
-                    <td className="px-4 py-3 text-xs font-medium text-slate-800">
-                      {student.father_name}
+                    <td className="px-4 py-3 text-xs">
+                      <p className="font-medium text-slate-800">{student.father_name}</p>
+                      {student.mother_name && (
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          Mother: {student.mother_name}
+                        </p>
+                      )}
                     </td>
                     <td className="px-5 py-3 font-mono text-xs tabular-nums text-slate-800 whitespace-nowrap">
-                      {student.father_phone}
+                      <p>{student.father_phone}</p>
+                      {student.mother_phone && (
+                        <p className="mt-0.5 text-[11px] text-slate-500">{student.mother_phone}</p>
+                      )}
                     </td>
                   </tr>
                 ))}

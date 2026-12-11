@@ -214,15 +214,15 @@ export function MemberHelpDeskFloatingModal({
               {/* Modal Header */}
               <div className="flex items-center justify-between gap-3 bg-[#0F172A] px-4 py-3.5 text-white">
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#4F46E5] text-white">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#1D4ED8] text-white">
                     <Bot className="h-4.5 w-4.5" />
                   </div>
                   <div className="min-w-0">
                     <h2 className="truncate text-sm font-semibold tracking-tight text-white">
-                      {db.settings.libraryName} Help Desk
+                      Library Help Desk
                     </h2>
                     <p className="truncate text-[11px] text-slate-300">
-                      Live Database · English &amp; বাংলা
+                      English &amp; বাংলা
                     </p>
                   </div>
                 </div>
@@ -360,9 +360,6 @@ export function MemberHelpDeskFloatingModal({
                     <Send className="h-4 w-4" />
                   </button>
                 </div>
-                <p className="mt-1.5 text-[10px] text-[#1E293B]/50">
-                  Synced with the AI Help Desk page · Enter to send
-                </p>
               </form>
             </motion.section>
           </div>
@@ -373,8 +370,8 @@ export function MemberHelpDeskFloatingModal({
         open={confirmClearOpen}
         onClose={() => setConfirmClearOpen(false)}
         onConfirm={clearChat}
-        title="Clear Help Desk Conversation"
-        message="This will clear your current Help Desk chat history from both this popup and the AI Help Desk page. Continue?"
+        title="Clear Conversation"
+        message="Clear all messages in this session?"
         confirmLabel="Clear Chat"
         variant="warning"
       />

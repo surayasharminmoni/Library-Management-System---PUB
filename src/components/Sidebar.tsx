@@ -191,8 +191,8 @@ export function Sidebar({
               {isActive && (
                 <motion.span
                   layoutId={`active-nav-${role}`}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  className="absolute inset-0 rounded-[9px] bg-[#1D4ED8]"
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  className="absolute inset-0 rounded-[9px] bg-[#1D4ED8] shadow-[0_6px_16px_-4px_rgba(29,78,216,0.45)]"
                 />
               )}
               <span className="relative z-10 flex items-center gap-3 min-w-0">
@@ -261,15 +261,15 @@ export function Sidebar({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="fixed inset-0 bg-[#1E293B]/40 backdrop-blur-[1px]"
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed inset-0 bg-[#0B1F3A]/45 backdrop-blur-[2px]"
               onClick={onCloseMobile}
             />
             <motion.aside
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               className="relative z-10 w-[264px] max-w-[85vw] h-full"
             >
               {sidebarContent}

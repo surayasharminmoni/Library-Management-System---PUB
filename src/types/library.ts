@@ -49,6 +49,26 @@ export interface UmsCheckResult {
   };
 }
 
+export interface OtpVerifyResult {
+  ok: boolean;
+  status: 'Verified' | 'Pending' | 'Invalid ID';
+  message: string;
+  setupToken?: string;
+  profile?: UmsCheckResult['profile'];
+}
+
+export interface IssuedOtpResponse {
+  otp: string;
+  role: 'student' | 'teacher';
+  universityId: string;
+  fullName: string;
+  email: string;
+  departmentName: string;
+  expiresAt: string;
+  expiresInHours: number;
+  message: string;
+}
+
 export interface FacultyRecord {
   id: number;
   code: string;
@@ -69,6 +89,7 @@ export interface ProgramRecord {
   department_id: number;
   code: string;
   name: string;
+  stream?: 'HSC' | 'Diploma' | 'Regular';
   degree_level: string;
   duration_years: number;
 }
@@ -136,6 +157,8 @@ export interface BatchStudentReportRow {
   phone: string;
   father_name: string;
   father_phone: string;
+  mother_name?: string;
+  mother_phone?: string;
   email: string;
   section: string;
   status: string;
@@ -170,18 +193,23 @@ export interface UmsDirectoryUserRow {
   department_name: string | null;
   program_name: string | null;
   batch_name: string | null;
+  active_otp_expires_at?: string | null;
 }
 
 export interface UmsDirectoryTeacherRow {
   teacher_id: string;
+  short_code?: string;
   full_name: string;
   designation: string;
   email: string;
   phone: string;
+  office?: string;
   status: string;
   department_id: number;
   department_name: string;
   faculty_name: string;
+  is_registered?: number;
+  active_otp_expires_at?: string | null;
 }
 
 export interface UmsDirectoryStudentRow {
@@ -190,6 +218,8 @@ export interface UmsDirectoryStudentRow {
   phone: string;
   father_name: string;
   father_phone: string;
+  mother_name?: string;
+  mother_phone?: string;
   email: string;
   section: string;
   status: string;
@@ -197,6 +227,8 @@ export interface UmsDirectoryStudentRow {
   program_name: string;
   department_name: string;
   faculty_name: string;
+  is_registered?: number;
+  active_otp_expires_at?: string | null;
 }
 
 export interface Category {

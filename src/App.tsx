@@ -12,6 +12,7 @@ import { QuickSearchModal } from './components/QuickSearchModal';
 import { MemberHelpDeskFloatingModal } from './components/MemberHelpDeskFloatingModal';
 import { PushNotificationModal } from './components/PushNotificationModal';
 import { LoginPage } from './pages/LoginPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { BooksPage } from './pages/BooksPage';
 import { CategoriesPage } from './pages/CategoriesPage';
@@ -85,6 +86,29 @@ function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
 
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const p = window.location.pathname.toLowerCase();
+    const h = window.location.hash.toLowerCase();
+    return p === '/admin' || p === '/admin/' || p.startsWith('/admin/') || h.startsWith('#/admin');
+  });
+
+  useEffect(() => {
+    const syncRoute = () => {
+      const p = window.location.pathname.toLowerCase();
+      const h = window.location.hash.toLowerCase();
+      setIsAdminRoute(
+        p === '/admin' || p === '/admin/' || p.startsWith('/admin/') || h.startsWith('#/admin')
+      );
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
   useEffect(() => {
     setAdminPage('dashboard');
     setTeacherPage('dashboard');
@@ -105,17 +129,8 @@ function AppShell() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [session]);
 
-  if (!session) {
-    return (
-      <>
-        <LoginPage />
-        <ToastContainer />
-      </>
-    );
-  }
-
-  const isAdmin = session.role === 'admin';
-  const isTeacher = session.role === 'teacher';
+  const isAdmin = session?.role === 'admin';
+  const isTeacher = session?.role === 'teacher';
   const activePage = isAdmin ? adminPage : isTeacher ? teacherPage : memberPage;
   const pageTitle = isAdmin
     ? ADMIN_TITLES[adminPage]
@@ -134,105 +149,128 @@ function AppShell() {
   };
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-[#1E293B]">
-      <Sidebar
-        role={session.role}
-        activePage={activePage}
-        onSelectPage={handleSelectPage}
-        collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed((c) => !c)}
-        mobileOpen={mobileOpen}
-        onCloseMobile={() => setMobileOpen(false)}
-      />
+    <>
+      <AnimatePresence mode="wait">
+        {!session ? (
+          <motion.div
+            key={isAdminRoute ? 'portal-admin-auth' : 'portal-user-auth'}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {isAdminRoute ? <AdminLoginPage /> : <LoginPage />}
+          </motion.div>
+        ) : (
+          <motion.div
+            key={`portal-shell-${session.role}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="flex min-h-screen bg-[#F8FAFC] text-[#1E293B]"
+          >
+            <Sidebar
+              role={session.role}
+              activePage={activePage}
+              onSelectPage={handleSelectPage}
+              collapsed={collapsed}
+              onToggleCollapse={() => setCollapsed((c) => !c)}
+              mobileOpen={mobileOpen}
+              onCloseMobile={() => setMobileOpen(false)}
+            />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          pageTitle={pageTitle}
-          onOpenMobileMenu={() => setMobileOpen(true)}
-          onOpenQuickSearch={() => setQuickSearchOpen(true)}
-          onNavigateNotifications={() => handleSelectPage('notifications')}
-          onNavigateProfile={() => handleSelectPage('profile')}
-        />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <TopBar
+                pageTitle={pageTitle}
+                onOpenMobileMenu={() => setMobileOpen(true)}
+                onOpenQuickSearch={() => setQuickSearchOpen(true)}
+                onNavigateNotifications={() => handleSelectPage('notifications')}
+                onNavigateProfile={() => handleSelectPage('profile')}
+              />
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-8">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`${session.role}-${activePage}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {isAdmin ? (
-                <>
-                  {adminPage === 'dashboard' && <DashboardPage onNavigate={setAdminPage} />}
-                  {adminPage === 'e-library' && <DigitalRepositoryPage scope="e-library" />}
-                  {adminPage === 'digital-library' && (
-                    <DigitalRepositoryPage scope="digital-library" />
-                  )}
-                  {adminPage === 'academic-search' && <AcademicSearchPage />}
-                  {adminPage === 'student-report' && <BatchStudentReportPage />}
-                  {adminPage === 'ums-directory' && <UmsManagementPage />}
-                  {adminPage === 'books' && <BooksPage />}
-                  {adminPage === 'categories' && <CategoriesPage />}
-                  {adminPage === 'journals' && <JournalsPage />}
-                  {adminPage === 'theses' && <ThesesPage />}
-                  {adminPage === 'issue-return' && <IssueReturnPage />}
-                  {adminPage === 'members' && <MembersPage />}
-                  {adminPage === 'due-fines' && <DueFinesPage />}
-                  {adminPage === 'payments' && <PaymentsPage />}
-                  {adminPage === 'notifications' && <NotificationsPage />}
-                  {adminPage === 'reports' && <ReportsPage />}
-                  {adminPage === 'profile' && <AdminProfilePage onNavigate={setAdminPage} />}
-                  {adminPage === 'settings' && <SettingsPage onNavigate={setAdminPage} />}
-                </>
-              ) : isTeacher ? (
-                <>
-                  {teacherPage === 'dashboard' && (
-                    <TeacherPortalPage mode="dashboard" onNavigate={setTeacherPage} />
-                  )}
-                  {teacherPage === 'e-library' && <DigitalRepositoryPage scope="e-library" />}
-                  {teacherPage === 'digital-library' && (
-                    <DigitalRepositoryPage scope="digital-library" />
-                  )}
-                  {teacherPage === 'academic-search' && <AcademicSearchPage />}
-                  {teacherPage === 'student-report' && <BatchStudentReportPage />}
-                  {teacherPage === 'profile' && (
-                    <TeacherPortalPage mode="profile" onNavigate={setTeacherPage} />
-                  )}
-                </>
-              ) : (
-                <>
-                  {memberPage === 'e-library' ? (
-                    <DigitalRepositoryPage scope="e-library" />
-                  ) : memberPage === 'digital-library' ? (
-                    <DigitalRepositoryPage scope="digital-library" />
-                  ) : memberPage === 'academic-search' ? (
-                    <AcademicSearchPage />
-                  ) : (
-                    <MemberPortalPage activePage={memberPage} onNavigate={setMemberPage} />
-                  )}
-                </>
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </main>
-      </div>
+              <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-8">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={`${session.role}-${activePage}`}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    {isAdmin ? (
+                      <>
+                        {adminPage === 'dashboard' && <DashboardPage onNavigate={setAdminPage} />}
+                        {adminPage === 'e-library' && <DigitalRepositoryPage scope="e-library" />}
+                        {adminPage === 'digital-library' && (
+                          <DigitalRepositoryPage scope="digital-library" />
+                        )}
+                        {adminPage === 'academic-search' && <AcademicSearchPage />}
+                        {adminPage === 'student-report' && <BatchStudentReportPage />}
+                        {adminPage === 'ums-directory' && <UmsManagementPage />}
+                        {adminPage === 'books' && <BooksPage />}
+                        {adminPage === 'categories' && <CategoriesPage />}
+                        {adminPage === 'journals' && <JournalsPage />}
+                        {adminPage === 'theses' && <ThesesPage />}
+                        {adminPage === 'issue-return' && <IssueReturnPage />}
+                        {adminPage === 'members' && <MembersPage />}
+                        {adminPage === 'due-fines' && <DueFinesPage />}
+                        {adminPage === 'payments' && <PaymentsPage />}
+                        {adminPage === 'notifications' && <NotificationsPage />}
+                        {adminPage === 'reports' && <ReportsPage />}
+                        {adminPage === 'profile' && <AdminProfilePage onNavigate={setAdminPage} />}
+                        {adminPage === 'settings' && <SettingsPage onNavigate={setAdminPage} />}
+                      </>
+                    ) : isTeacher ? (
+                      <>
+                        {teacherPage === 'dashboard' && (
+                          <TeacherPortalPage mode="dashboard" onNavigate={setTeacherPage} />
+                        )}
+                        {teacherPage === 'e-library' && <DigitalRepositoryPage scope="e-library" />}
+                        {teacherPage === 'digital-library' && (
+                          <DigitalRepositoryPage scope="digital-library" />
+                        )}
+                        {teacherPage === 'academic-search' && <AcademicSearchPage />}
+                        {teacherPage === 'student-report' && <BatchStudentReportPage />}
+                        {teacherPage === 'profile' && (
+                          <TeacherPortalPage mode="profile" onNavigate={setTeacherPage} />
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {memberPage === 'e-library' ? (
+                          <DigitalRepositoryPage scope="e-library" />
+                        ) : memberPage === 'digital-library' ? (
+                          <DigitalRepositoryPage scope="digital-library" />
+                        ) : memberPage === 'academic-search' ? (
+                          <AcademicSearchPage />
+                        ) : (
+                          <MemberPortalPage activePage={memberPage} onNavigate={setMemberPage} />
+                        )}
+                      </>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </main>
+            </div>
 
-      <QuickSearchModal
-        open={quickSearchOpen}
-        onClose={() => setQuickSearchOpen(false)}
-        onNavigatePage={handleSelectPage}
-      />
+            <QuickSearchModal
+              open={quickSearchOpen}
+              onClose={() => setQuickSearchOpen(false)}
+              onNavigatePage={handleSelectPage}
+            />
 
-      {!isAdmin && !isTeacher && (
-        <MemberHelpDeskFloatingModal activePage={memberPage} onNavigate={setMemberPage} />
-      )}
+            {!isAdmin && !isTeacher && (
+              <MemberHelpDeskFloatingModal activePage={memberPage} onNavigate={setMemberPage} />
+            )}
 
-      <PushNotificationModal />
+            <PushNotificationModal />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ToastContainer />
-    </div>
+    </>
   );
 }
 
