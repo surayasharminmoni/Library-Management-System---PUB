@@ -1,6 +1,7 @@
 import express from 'express';
 import type { Express, NextFunction, Request, Response } from 'express';
 import './db.ts';
+import { getCloudSyncStatus, startCloudRealtimeSync } from './cloudSync.ts';
 import { authRouter } from './routes/authRoutes.ts';
 import { resourcesRouter } from './routes/resourcesRoutes.ts';
 import { umsRouter } from './routes/umsRoutes.ts';
@@ -8,6 +9,7 @@ import { umsRouter } from './routes/umsRoutes.ts';
 export function createApiApp(): Express {
   const app = express();
   app.set('trust proxy', 1);
+  startCloudRealtimeSync();
 
   // Basic security headers & strict JSON body size limit
   app.use((_req, res, next) => {
@@ -23,6 +25,7 @@ export function createApiApp(): Express {
       status: 'ok',
       service: 'pub-central-library-api',
       runtime: process.env.VERCEL ? 'vercel-serverless' : 'node-server',
+      cloudSync: getCloudSyncStatus(),
     });
   });
   app.use('/api/auth', authRouter);

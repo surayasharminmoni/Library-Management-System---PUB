@@ -1,7 +1,15 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.ts';
+import {
+  ensureCloudSynced,
+  pushOtpToCloudById,
+  pushUmsStudentToCloud,
+  pushUmsTeacherToCloud,
+  pushUserToCloudByUniversityId,
+} from '../cloudSync.ts';
 import {
   generateOneTimePassword,
   hashPassword,
@@ -60,7 +68,9 @@ const issueOtpSchema = z.object({
 });
 
 // Relational academic hierarchy for cascading dropdowns (Verified users)
-umsRouter.get('/taxonomy', requireAuth, (_req: AuthedRequest, res: Response) => {
+umsRouter.get('/taxonomy', requireAuth, async (_req: AuthedRequest, res: Response) => {
+  await ensureCloudSynced(false);
+
   const faculties = db
     .prepare('SELECT id, code, name, dean_name FROM faculties ORDER BY name ASC')
     .all();
@@ -98,7 +108,9 @@ umsRouter.get(
   '/students/report',
   requireAuth,
   requireRoles('teacher', 'admin'),
-  (req: AuthedRequest, res: Response) => {
+  async (req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(false);
+
     const facultyId = parsePositiveInt(req.query.facultyId);
     const departmentId = parsePositiveInt(req.query.departmentId);
     const programId = parsePositiveInt(req.query.programId);
@@ -188,7 +200,9 @@ umsRouter.get(
   '/directory',
   requireAuth,
   requireRoles('admin'),
-  (_req: AuthedRequest, res: Response) => {
+  async (_req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(true);
+
     const users = db
       .prepare(
         `SELECT
@@ -216,7 +230,7 @@ umsRouter.get(
               AND o.used_at IS NULL
               AND o.attempts < o.max_attempts
               AND o.expires_at > datetime('now')
-            ORDER BY o.id DESC
+            ORDER BY o.created_at DESC, o.id DESC
             LIMIT 1
           ) AS active_otp_expires_at
         FROM users u
@@ -253,7 +267,7 @@ umsRouter.get(
               AND o.used_at IS NULL
               AND o.attempts < o.max_attempts
               AND o.expires_at > datetime('now')
-            ORDER BY o.id DESC
+            ORDER BY o.created_at DESC, o.id DESC
             LIMIT 1
           ) AS active_otp_expires_at
         FROM ums_teachers t
@@ -290,7 +304,7 @@ umsRouter.get(
               AND o.used_at IS NULL
               AND o.attempts < o.max_attempts
               AND o.expires_at > datetime('now')
-            ORDER BY o.id DESC
+            ORDER BY o.created_at DESC, o.id DESC
             LIMIT 1
           ) AS active_otp_expires_at
         FROM ums_students s
@@ -312,7 +326,9 @@ umsRouter.patch(
   '/users/:id/verification',
   requireAuth,
   requireRoles('admin'),
-  (req: AuthedRequest, res: Response) => {
+  async (req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(false);
+
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid user ID.' });
@@ -326,8 +342,8 @@ umsRouter.patch(
     }
 
     const target = db
-      .prepare('SELECT id, role FROM users WHERE id = ? LIMIT 1')
-      .get(id) as { id: number; role: string } | undefined;
+      .prepare('SELECT id, role, university_id FROM users WHERE id = ? LIMIT 1')
+      .get(id) as { id: number; role: string; university_id: string } | undefined;
 
     if (!target) {
       res.status(404).json({ error: 'User account not found.' });
@@ -340,11 +356,14 @@ umsRouter.patch(
     }
 
     const { verificationStatus } = parsed.data;
+    const nowIso = new Date().toISOString();
     db.prepare(
       `UPDATE users
-       SET verification_status = ?, verified_at = CASE WHEN ? = 'Verified' THEN datetime('now') ELSE NULL END
+       SET verification_status = ?, verified_at = CASE WHEN ? = 'Verified' THEN datetime('now') ELSE NULL END, updated_at = ?
        WHERE id = ?`
-    ).run(verificationStatus, verificationStatus, id);
+    ).run(verificationStatus, verificationStatus, nowIso, id);
+
+    await pushUserToCloudByUniversityId(target.university_id);
 
     res.json({ message: `Account verification status updated to "${verificationStatus}".` });
   }
@@ -355,7 +374,9 @@ umsRouter.post(
   '/students',
   requireAuth,
   requireRoles('admin'),
-  (req: AuthedRequest, res: Response) => {
+  async (req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(false);
+
     const parsed = createStudentSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid student data.' });
@@ -390,6 +411,7 @@ umsRouter.post(
         d.section.toUpperCase(),
         d.status
       );
+      await pushUmsStudentToCloud(d.studentId);
       res.status(201).json({ message: `UMS Student ${d.fullName} (${d.studentId}) added.` });
     } catch (err) {
       console.error('[ums/students/create]', err);
@@ -403,7 +425,9 @@ umsRouter.post(
   '/teachers',
   requireAuth,
   requireRoles('admin'),
-  (req: AuthedRequest, res: Response) => {
+  async (req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(false);
+
     const parsed = createTeacherSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid teacher data.' });
@@ -435,6 +459,7 @@ umsRouter.post(
         d.office,
         d.status
       );
+      await pushUmsTeacherToCloud(d.teacherId);
       res.status(201).json({ message: `UMS Teacher ${d.fullName} (${d.teacherId}) added.` });
     } catch (err) {
       console.error('[ums/teachers/create]', err);
@@ -448,7 +473,9 @@ umsRouter.post(
   '/otp/issue',
   requireAuth,
   requireRoles('admin'),
-  (req: AuthedRequest, res: Response) => {
+  async (req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(true);
+
     const parsed = issueOtpSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid OTP request.' });
@@ -507,22 +534,40 @@ umsRouter.post(
       departmentName = teacher.department_name;
     }
 
-    // Invalidate any previous unused OTPs for this user before issuing a new one
-    db.prepare(
-      `UPDATE one_time_passwords
-       SET used_at = datetime('now')
-       WHERE role = ? AND lower(university_id) = lower(?) AND used_at IS NULL`
-    ).run(role, canonicalId);
+    // Invalidate any previous unused OTPs for this user and sync invalidation to cloud
+    const prevOtps = db
+      .prepare(
+        `SELECT id FROM one_time_passwords
+         WHERE role = ? AND lower(university_id) = lower(?) AND used_at IS NULL`
+      )
+      .all(role, canonicalId) as Array<{ id: number }>;
+
+    const nowIso = new Date().toISOString();
+    if (prevOtps.length > 0) {
+      db.prepare(
+        `UPDATE one_time_passwords
+         SET used_at = datetime('now'), setup_token_hash = NULL, setup_token_expires_at = NULL, updated_at = ?
+         WHERE role = ? AND lower(university_id) = lower(?) AND used_at IS NULL`
+      ).run(nowIso, role, canonicalId);
+      for (const prev of prevOtps) {
+        await pushOtpToCloudById(prev.id);
+      }
+    }
 
     const otp = generateOneTimePassword();
     const otpHash = hashPassword(normalizeOneTimePassword(otp));
     const expiresDate = new Date(Date.now() + expiresInHours * 60 * 60 * 1000);
     const expiresAtSqlite = toSqliteUtc(expiresDate);
+    const cloudId = crypto.randomUUID().replace(/-/g, '');
 
-    db.prepare(
-      `INSERT INTO one_time_passwords (role, university_id, otp_hash, issued_by, expires_at)
-       VALUES (?, ?, ?, ?, ?)`
-    ).run(role, canonicalId, otpHash, req.user?.id ?? null, expiresAtSqlite);
+    const insertRes = db
+      .prepare(
+        `INSERT INTO one_time_passwords (cloud_id, role, university_id, otp_hash, issued_by, expires_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(cloudId, role, canonicalId, otpHash, req.user?.id ?? null, expiresAtSqlite, nowIso);
+
+    await pushOtpToCloudById(Number(insertRes.lastInsertRowid));
 
     res.status(201).json({
       otp,
@@ -533,7 +578,7 @@ umsRouter.post(
       departmentName,
       expiresAt: expiresDate.toISOString(),
       expiresInHours,
-      message: `One-Time Password issued for ${fullName} (${canonicalId}).`,
+      message: `One-Time Password issued and synced for ${fullName} (${canonicalId}).`,
     });
   }
 );

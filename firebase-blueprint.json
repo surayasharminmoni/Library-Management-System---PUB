@@ -218,6 +218,21 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/LibrarySettings" },
       "description": "PUB Central Library configuration document (library)"
+    },
+    "/portal_accounts/{accountId}": {
+      "description": "Cross-device real-time user and administrator accounts (salted scrypt hashes only)"
+    },
+    "/portal_otps/{otpId}": {
+      "description": "Cross-device real-time hashed Admin One-Time Passwords"
+    },
+    "/portal_sessions/{sessionId}": {
+      "description": "Cross-instance SHA-256 session verifications"
+    },
+    "/ums_students_sync/{studentDocId}": {
+      "description": "Cross-device synced UMS student records"
+    },
+    "/ums_teachers_sync/{teacherDocId}": {
+      "description": "Cross-device synced UMS teacher records"
     }
   }
 }

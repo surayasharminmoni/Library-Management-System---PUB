@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 
 export interface SessionTokenPayload {
@@ -9,10 +10,35 @@ export interface SessionTokenPayload {
 }
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
-    ? process.env.SESSION_SECRET.trim()
-    : crypto.randomBytes(32).toString('hex');
+
+function resolveSessionSecret(): string {
+  const fromEnv = process.env.SESSION_SECRET?.trim();
+  if (fromEnv && fromEnv.length >= 16) {
+    return fromEnv;
+  }
+  if (!process.env.VERCEL) {
+    try {
+      const secretPath = path.resolve(process.cwd(), 'data', '.session_secret');
+      if (fs.existsSync(secretPath)) {
+        const stored = fs.readFileSync(secretPath, 'utf8').trim();
+        if (stored.length >= 32) return stored;
+      }
+      fs.mkdirSync(path.dirname(secretPath), { recursive: true });
+      const generated = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(secretPath, generated, { mode: 0o600 });
+      return generated;
+    } catch {
+      // Fallback to ephemeral secret in memory
+    }
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const SESSION_SECRET = resolveSessionSecret();
+
+export function hashOpaqueToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
 
 export function hashPassword(plainPassword: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -39,19 +65,25 @@ export function signSessionToken(
   userId: number,
   role: 'student' | 'teacher' | 'admin',
   universityId: string
-): string {
+): { token: string; tokenHash: string; expiresAtIso: string } {
+  const exp = Date.now() + TOKEN_TTL_MS;
   const payload: SessionTokenPayload = {
     sub: userId,
     role,
     universityId,
-    exp: Date.now() + TOKEN_TTL_MS,
+    exp,
   };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
     .createHmac('sha256', SESSION_SECRET)
     .update(body)
     .digest('base64url');
-  return `${body}.${signature}`;
+  const token = `${body}.${signature}`;
+  return {
+    token,
+    tokenHash: hashOpaqueToken(token),
+    expiresAtIso: new Date(exp).toISOString(),
+  };
 }
 
 export function verifySessionToken(token: string): SessionTokenPayload | null {
@@ -92,6 +124,7 @@ export function verifySessionToken(token: string): SessionTokenPayload | null {
 export interface OtpSetupTokenPayload {
   purpose: 'otp_password_setup';
   otpId: number;
+  otpCloudId?: string;
   role: 'student' | 'teacher';
   universityId: string;
   exp: number;
@@ -115,21 +148,29 @@ export function normalizeOneTimePassword(raw: string): string {
 export function signOtpSetupToken(
   otpId: number,
   role: 'student' | 'teacher',
-  universityId: string
-): string {
+  universityId: string,
+  otpCloudId?: string
+): { token: string; tokenHash: string; expiresAtIso: string } {
+  const exp = Date.now() + OTP_SETUP_TOKEN_TTL_MS;
   const payload: OtpSetupTokenPayload = {
     purpose: 'otp_password_setup',
     otpId,
+    otpCloudId,
     role,
     universityId,
-    exp: Date.now() + OTP_SETUP_TOKEN_TTL_MS,
+    exp,
   };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
     .createHmac('sha256', SESSION_SECRET)
     .update(`otp:${body}`)
     .digest('base64url');
-  return `${body}.${signature}`;
+  const token = `${body}.${signature}`;
+  return {
+    token,
+    tokenHash: hashOpaqueToken(token),
+    expiresAtIso: new Date(exp).toISOString(),
+  };
 }
 
 export function verifyOtpSetupToken(token: string): OtpSetupTokenPayload | null {

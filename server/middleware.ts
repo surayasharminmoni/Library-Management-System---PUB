@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { db } from './db.ts';
-import { verifySessionToken } from './security.ts';
+import { ensureCloudSynced } from './cloudSync.ts';
+import { hashOpaqueToken, verifySessionToken } from './security.ts';
 
 export interface AuthenticatedUser {
   id: number;
@@ -26,59 +27,52 @@ export interface AuthedRequest extends Request {
   user?: AuthenticatedUser;
 }
 
-export function getSanitizedUserById(userId: number): AuthenticatedUser | null {
-  const row = db
-    .prepare(
-      `SELECT
-        u.id,
-        u.role,
-        u.university_id,
-        u.full_name,
-        u.email,
-        u.phone,
-        u.verification_status,
-        u.faculty_id,
-        f.name AS faculty_name,
-        u.department_id,
-        d.name AS department_name,
-        u.program_id,
-        p.name AS program_name,
-        u.batch_id,
-        b.batch_name,
-        u.designation,
-        u.section
-      FROM users u
-      LEFT JOIN faculties f ON f.id = u.faculty_id
-      LEFT JOIN departments d ON d.id = u.department_id
-      LEFT JOIN programs p ON p.id = u.program_id
-      LEFT JOIN batches b ON b.id = u.batch_id
-      WHERE u.id = ?
-      LIMIT 1`
-    )
-    .get(userId) as
-    | {
-        id: number;
-        role: 'student' | 'teacher' | 'admin';
-        university_id: string;
-        full_name: string;
-        email: string;
-        phone: string;
-        verification_status: 'Verified' | 'Pending' | 'Rejected';
-        faculty_id: number | null;
-        faculty_name: string | null;
-        department_id: number | null;
-        department_name: string | null;
-        program_id: number | null;
-        program_name: string | null;
-        batch_id: number | null;
-        batch_name: string | null;
-        designation: string | null;
-        section: string | null;
-      }
-    | undefined;
+const USER_SELECT_SQL = `SELECT
+  u.id,
+  u.role,
+  u.university_id,
+  u.full_name,
+  u.email,
+  u.phone,
+  u.verification_status,
+  u.faculty_id,
+  f.name AS faculty_name,
+  u.department_id,
+  d.name AS department_name,
+  u.program_id,
+  p.name AS program_name,
+  u.batch_id,
+  b.batch_name,
+  u.designation,
+  u.section
+FROM users u
+LEFT JOIN faculties f ON f.id = u.faculty_id
+LEFT JOIN departments d ON d.id = u.department_id
+LEFT JOIN programs p ON p.id = u.program_id
+LEFT JOIN batches b ON b.id = u.batch_id`;
 
+type RawUserRow = {
+  id: number;
+  role: 'student' | 'teacher' | 'admin';
+  university_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  verification_status: 'Verified' | 'Pending' | 'Rejected';
+  faculty_id: number | null;
+  faculty_name: string | null;
+  department_id: number | null;
+  department_name: string | null;
+  program_id: number | null;
+  program_name: string | null;
+  batch_id: number | null;
+  batch_name: string | null;
+  designation: string | null;
+  section: string | null;
+};
+
+function mapUserRow(row: RawUserRow | undefined): AuthenticatedUser | null {
   if (!row) return null;
-
   return {
     id: row.id,
     role: row.role,
@@ -100,7 +94,34 @@ export function getSanitizedUserById(userId: number): AuthenticatedUser | null {
   };
 }
 
-export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+export function getSanitizedUserById(userId: number): AuthenticatedUser | null {
+  const row = db
+    .prepare(`${USER_SELECT_SQL} WHERE u.id = ? LIMIT 1`)
+    .get(userId) as RawUserRow | undefined;
+  return mapUserRow(row);
+}
+
+export function getSanitizedUserByUniversityId(
+  universityId: string,
+  role?: 'student' | 'teacher' | 'admin'
+): AuthenticatedUser | null {
+  const row = (
+    role
+      ? db
+          .prepare(`${USER_SELECT_SQL} WHERE lower(u.university_id) = lower(?) AND u.role = ? LIMIT 1`)
+          .get(universityId, role)
+      : db
+          .prepare(`${USER_SELECT_SQL} WHERE lower(u.university_id) = lower(?) LIMIT 1`)
+          .get(universityId)
+  ) as RawUserRow | undefined;
+  return mapUserRow(row);
+}
+
+export async function requireAuth(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Authentication required. Please sign in.' });
@@ -109,12 +130,48 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
 
   const token = header.slice('Bearer '.length).trim();
   const payload = verifySessionToken(token);
-  if (!payload) {
+
+  let resolvedRole: 'student' | 'teacher' | 'admin' | null = payload?.role ?? null;
+  let resolvedUniversityId: string | null = payload?.universityId ?? null;
+
+  // Cross-instance session fallback (validates SHA-256 token hash synced via Firestore across Vercel serverless instances)
+  if (!resolvedUniversityId) {
+    const tokenHash = hashOpaqueToken(token);
+    let sessionRow = db
+      .prepare('SELECT role, university_id, expires_at FROM auth_sessions WHERE token_hash = ? LIMIT 1')
+      .get(tokenHash) as
+      | { role: 'student' | 'teacher' | 'admin'; university_id: string; expires_at: string }
+      | undefined;
+
+    if (!sessionRow) {
+      await ensureCloudSynced(true);
+      sessionRow = db
+        .prepare('SELECT role, university_id, expires_at FROM auth_sessions WHERE token_hash = ? LIMIT 1')
+        .get(tokenHash) as
+        | { role: 'student' | 'teacher' | 'admin'; university_id: string; expires_at: string }
+        | undefined;
+    }
+
+    if (sessionRow && sessionRow.expires_at > new Date().toISOString()) {
+      resolvedRole = sessionRow.role;
+      resolvedUniversityId = sessionRow.university_id;
+    }
+  }
+
+  if (!resolvedUniversityId || !resolvedRole) {
     res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     return;
   }
 
-  const user = getSanitizedUserById(payload.sub);
+  let user = getSanitizedUserByUniversityId(resolvedUniversityId, resolvedRole);
+  if (!user) {
+    await ensureCloudSynced(true);
+    user = getSanitizedUserByUniversityId(resolvedUniversityId, resolvedRole);
+  }
+  if (!user && payload) {
+    user = getSanitizedUserById(payload.sub);
+  }
+
   if (!user) {
     res.status(401).json({ error: 'User account not found.' });
     return;

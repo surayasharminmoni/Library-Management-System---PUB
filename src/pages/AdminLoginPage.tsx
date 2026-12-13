@@ -2,20 +2,14 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   Eye,
   EyeOff,
-  KeyRound,
   Lock,
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
-import { PasswordStrengthChecklist } from '../components/PasswordStrengthChecklist';
-import { evaluatePasswordStrength } from '../utils/passwordStrength';
-
-type AdminAuthMode = 'login' | 'setup';
 
 const SMOOTH_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
@@ -62,44 +56,18 @@ const adminGlassInputClass =
   'auth-glass-field w-full rounded-[11px] border border-sky-200/20 bg-white/[0.09] px-3.5 py-2.5 text-sm text-white placeholder:text-blue-100/50 outline-none transition-all duration-200 focus:border-amber-300/85 focus:bg-white/[0.14] focus:shadow-[0_0_0_3px_rgba(251,191,36,0.16)] disabled:border-white/10 disabled:bg-white/[0.04] disabled:text-blue-100/45 disabled:placeholder:text-blue-100/35';
 
 export function AdminLoginPage() {
-  const { bootstrapStatus, loginUser, setupInitialAdmin } = useAuth();
+  const { loginUser } = useAuth();
   const { showToast } = useLibrary();
 
-  const [mode, setMode] = useState<AdminAuthMode>('login');
-
-  // Admin Sign In state (Email -> Password -> Sign In)
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // First-time Admin Setup state
-  const [adminName, setAdminName] = useState('');
-  const [setupEmail, setSetupEmail] = useState('');
-  const [setupPassword, setSetupPassword] = useState('');
-  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
-  const [showSetupPassword, setShowSetupPassword] = useState(false);
-  const [setupError, setSetupError] = useState('');
-
-  const canInitializeAdmin = Boolean(
-    bootstrapStatus && !bootstrapStatus.adminConfigured && !bootstrapStatus.envLocked
-  );
-
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const passwordUnlocked = emailValid;
   const canSignIn = passwordUnlocked && password.length >= 1 && !submitting;
-
-  const setupStep2Unlocked = adminName.trim().length >= 2;
-  const setupEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(setupEmail.trim());
-  const setupStep3Unlocked = setupStep2Unlocked && setupEmailValid;
-  const setupPasswordReport = evaluatePasswordStrength(setupPassword);
-  const setupStep4Unlocked = setupStep3Unlocked && setupPasswordReport.isStrong;
-  const setupCanSubmit =
-    setupStep4Unlocked &&
-    setupConfirmPassword.length >= 8 &&
-    setupPassword === setupConfirmPassword &&
-    !submitting;
 
   const handleAdminSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,28 +81,6 @@ export function AdminLoginPage() {
       });
       if (!res.ok) {
         setErrorMessage(res.message);
-      } else {
-        showToast('success', res.message);
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSetupAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!setupCanSubmit) return;
-    setSetupError('');
-    setSubmitting(true);
-    try {
-      const res = await setupInitialAdmin({
-        fullName: adminName.trim(),
-        email: setupEmail.trim(),
-        password: setupPassword,
-        confirmPassword: setupConfirmPassword,
-      });
-      if (!res.ok) {
-        setSetupError(res.message);
       } else {
         showToast('success', res.message);
       }
@@ -175,300 +121,95 @@ export function AdminLoginPage() {
           </h1>
         </div>
 
-        <div className="mt-5">
-          <AnimatePresence mode="wait" initial={false}>
-            {mode === 'login' ? (
-              <motion.form
-                key="admin-login"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22, ease: SMOOTH_EASE }}
-                onSubmit={(e) => void handleAdminSignIn(e)}
-                className="space-y-4"
+        <form
+          onSubmit={(e) => void handleAdminSignIn(e)}
+          className="mt-5 space-y-4"
+        >
+          <div className="space-y-1.5">
+            <AdminFieldLabel
+              step={1}
+              label="Admin Email"
+              htmlFor="admin-login-email"
+              unlocked={true}
+              completed={emailValid}
+            />
+            <input
+              id="admin-login-email"
+              type="email"
+              required
+              autoComplete="username"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setErrorMessage('');
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.target.value.trim())) {
+                  setPassword('');
+                }
+              }}
+              placeholder="library@pundrauniversity.edu.bd"
+              className={adminGlassInputClass}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <AdminFieldLabel
+              step={2}
+              label="Password"
+              htmlFor="admin-login-password"
+              unlocked={passwordUnlocked}
+              completed={passwordUnlocked && password.length > 0}
+            />
+            <div className="relative">
+              <input
+                id="admin-login-password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                disabled={!passwordUnlocked}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setErrorMessage('');
+                }}
+                placeholder="Password"
+                className={`${adminGlassInputClass} pr-10`}
+              />
+              <button
+                type="button"
+                disabled={!passwordUnlocked}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-blue-100/75 transition-colors hover:text-white disabled:opacity-35"
               >
-                <div className="space-y-1.5">
-                  <AdminFieldLabel
-                    step={1}
-                    label="Admin Email"
-                    htmlFor="admin-login-email"
-                    unlocked={true}
-                    completed={emailValid}
-                  />
-                  <input
-                    id="admin-login-email"
-                    type="email"
-                    required
-                    autoComplete="username"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setErrorMessage('');
-                      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.target.value.trim())) {
-                        setPassword('');
-                      }
-                    }}
-                    placeholder="admin@pundrauniversity.edu.bd"
-                    className={adminGlassInputClass}
-                  />
-                </div>
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
 
-                <div className="space-y-1.5">
-                  <AdminFieldLabel
-                    step={2}
-                    label="Password"
-                    htmlFor="admin-login-password"
-                    unlocked={passwordUnlocked}
-                    completed={passwordUnlocked && password.length > 0}
-                  />
-                  <div className="relative">
-                    <input
-                      id="admin-login-password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete="current-password"
-                      disabled={!passwordUnlocked}
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                        setErrorMessage('');
-                      }}
-                      placeholder="Password"
-                      className={`${adminGlassInputClass} pr-10`}
-                    />
-                    <button
-                      type="button"
-                      disabled={!passwordUnlocked}
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-blue-100/75 transition-colors hover:text-white disabled:opacity-35"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <AnimatePresence>
-                  {errorMessage && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-                      className="flex items-start gap-2.5 rounded-[11px] border border-rose-400/40 bg-rose-500/18 px-3.5 py-2.5 text-xs text-rose-50"
-                    >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
-                      <p className="leading-relaxed">{errorMessage}</p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                <button
-                  type="submit"
-                  disabled={!canSignIn}
-                  className="flex w-full items-center justify-center gap-2 rounded-[11px] bg-gradient-to-r from-amber-400 via-amber-400 to-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_12px_28px_-6px_rgba(245,158,11,0.5)] transition-all duration-200 hover:brightness-105 disabled:border disabled:border-sky-200/18 disabled:bg-blue-400/14 disabled:bg-none disabled:text-blue-100/55 disabled:shadow-none"
-                >
-                  <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-
-                {canInitializeAdmin && (
-                  <div className="border-t border-white/12 pt-4">
-                    <button
-                      type="button"
-                      onClick={() => setMode('setup')}
-                      className="group flex w-full items-center justify-between gap-3 rounded-[12px] border border-amber-300/24 bg-amber-400/[0.08] px-3.5 py-2.5 text-left transition-all duration-200 hover:border-amber-300/50 hover:bg-amber-400/[0.15]"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-amber-300/30 bg-amber-400/18 text-amber-300">
-                          <KeyRound className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-xs font-semibold text-white">
-                            First-time Admin Setup
-                          </span>
-                          <span className="block text-[11px] text-amber-200/85">
-                            Create initial administrator password
-                          </span>
-                        </span>
-                      </span>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-amber-300 transition-transform duration-200 group-hover:translate-x-0.5" />
-                    </button>
-                  </div>
-                )}
-              </motion.form>
-            ) : (
-              canInitializeAdmin && (
-                <motion.form
-                  key="admin-setup"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
-                  onSubmit={(e) => void handleSetupAdmin(e)}
-                  className="space-y-4"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setMode('login')}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-100/80 transition-colors hover:text-white"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Back to Sign In</span>
-                  </button>
-
-                  <h2 className="text-sm font-semibold text-white">Admin Setup</h2>
-
-                  <div className="space-y-1.5">
-                    <AdminFieldLabel
-                      step={1}
-                      label="Full Name"
-                      htmlFor="admin-setup-name"
-                      unlocked={true}
-                      completed={setupStep2Unlocked}
-                    />
-                    <input
-                      id="admin-setup-name"
-                      type="text"
-                      required
-                      value={adminName}
-                      onChange={(e) => {
-                        setAdminName(e.target.value);
-                        if (e.target.value.trim().length < 2) {
-                          setSetupEmail('');
-                          setSetupPassword('');
-                          setSetupConfirmPassword('');
-                        }
-                      }}
-                      placeholder="Full name"
-                      className={adminGlassInputClass}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <AdminFieldLabel
-                      step={2}
-                      label="Admin Email"
-                      htmlFor="admin-setup-email"
-                      unlocked={setupStep2Unlocked}
-                      completed={setupStep3Unlocked}
-                    />
-                    <input
-                      id="admin-setup-email"
-                      type="email"
-                      required
-                      disabled={!setupStep2Unlocked}
-                      value={setupEmail}
-                      onChange={(e) => {
-                        setSetupEmail(e.target.value);
-                        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.target.value.trim())) {
-                          setSetupPassword('');
-                          setSetupConfirmPassword('');
-                        }
-                      }}
-                      placeholder="Email address"
-                      className={adminGlassInputClass}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <AdminFieldLabel
-                      step={3}
-                      label="Password"
-                      htmlFor="admin-setup-password"
-                      unlocked={setupStep3Unlocked}
-                      completed={setupStep4Unlocked}
-                    />
-                    <div className="relative">
-                      <input
-                        id="admin-setup-password"
-                        type={showSetupPassword ? 'text' : 'password'}
-                        required
-                        minLength={8}
-                        disabled={!setupStep3Unlocked}
-                        value={setupPassword}
-                        onChange={(e) => {
-                          const next = e.target.value;
-                          setSetupPassword(next);
-                          if (!evaluatePasswordStrength(next).isStrong) {
-                            setSetupConfirmPassword('');
-                          }
-                        }}
-                        placeholder="Strong password (8+ chars)"
-                        className={`${adminGlassInputClass} pr-10`}
-                      />
-                      <button
-                        type="button"
-                        disabled={!setupStep3Unlocked}
-                        onClick={() => setShowSetupPassword((s) => !s)}
-                        aria-label={showSetupPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-blue-100/75 transition-colors hover:text-white disabled:opacity-35"
-                      >
-                        {showSetupPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                    {setupStep3Unlocked && (
-                      <PasswordStrengthChecklist password={setupPassword} theme="dark" />
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <AdminFieldLabel
-                      step={4}
-                      label="Confirm Password"
-                      htmlFor="admin-setup-confirm"
-                      unlocked={setupStep4Unlocked}
-                      completed={setupStep4Unlocked && setupConfirmPassword === setupPassword}
-                    />
-                    <input
-                      id="admin-setup-confirm"
-                      type={showSetupPassword ? 'text' : 'password'}
-                      required
-                      minLength={8}
-                      disabled={!setupStep4Unlocked}
-                      value={setupConfirmPassword}
-                      onChange={(e) => setSetupConfirmPassword(e.target.value)}
-                      placeholder={!setupStep4Unlocked ? 'Complete strong password first' : 'Confirm password'}
-                      className={adminGlassInputClass}
-                    />
-                  </div>
-
-                  {setupStep4Unlocked &&
-                    setupConfirmPassword.length > 0 &&
-                    setupConfirmPassword !== setupPassword && (
-                      <p className="text-xs font-medium text-rose-300">
-                        Passwords do not match.
-                      </p>
-                    )}
-
-                  <AnimatePresence>
-                    {setupError && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-                        className="flex items-start gap-2.5 rounded-[11px] border border-rose-400/40 bg-rose-500/18 px-3.5 py-2.5 text-xs text-rose-50"
-                      >
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
-                        <p className="leading-relaxed">{setupError}</p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  <button
-                    type="submit"
-                    disabled={!setupCanSubmit}
-                    className="flex w-full items-center justify-center gap-2 rounded-[11px] bg-gradient-to-r from-amber-400 via-amber-400 to-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_12px_28px_-6px_rgba(245,158,11,0.5)] transition-all duration-200 hover:brightness-105 disabled:border disabled:border-sky-200/18 disabled:bg-blue-400/14 disabled:bg-none disabled:text-blue-100/55 disabled:shadow-none"
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>{submitting ? 'Creating...' : 'Create Admin Account'}</span>
-                  </button>
-                </motion.form>
-              )
+          <AnimatePresence>
+            {errorMessage && (
+              <motion.div
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                className="flex items-start gap-2.5 rounded-[11px] border border-rose-400/40 bg-rose-500/18 px-3.5 py-2.5 text-xs text-rose-50"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                <p className="leading-relaxed">{errorMessage}</p>
+              </motion.div>
             )}
           </AnimatePresence>
-        </div>
+
+          <button
+            type="submit"
+            disabled={!canSignIn}
+            className="flex w-full items-center justify-center gap-2 rounded-[11px] bg-gradient-to-r from-amber-400 via-amber-400 to-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_12px_28px_-6px_rgba(245,158,11,0.5)] transition-all duration-200 hover:brightness-105 disabled:border disabled:border-sky-200/18 disabled:bg-blue-400/14 disabled:bg-none disabled:text-blue-100/55 disabled:shadow-none"
+          >
+            <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </form>
       </motion.section>
     </div>
   );

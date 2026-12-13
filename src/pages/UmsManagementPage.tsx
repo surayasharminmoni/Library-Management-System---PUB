@@ -117,8 +117,10 @@ export function UmsManagementPage() {
   const [issuedOtp, setIssuedOtp] = useState<IssuedOtpResponse | null>(null);
   const [otpCopied, setOtpCopied] = useState(false);
 
-  const loadDirectory = useCallback(async () => {
-    setLoading(true);
+  const loadDirectory = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError('');
     try {
       const data = await apiFetch<{
@@ -130,14 +132,24 @@ export function UmsManagementPage() {
       setTeachers(data.teachers);
       setStudents(data.students);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load UMS directory.');
+      if (!silent) {
+        setError(err instanceof Error ? err.message : 'Unable to load UMS directory.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [apiFetch]);
 
   useEffect(() => {
     void loadDirectory();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadDirectory(true);
+      }
+    }, 10000);
+    return () => window.clearInterval(timer);
   }, [loadDirectory]);
 
   // Strict cascading lists for Add Student

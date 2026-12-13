@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
 import { PasswordStrengthChecklist } from '../components/PasswordStrengthChecklist';
 import { evaluatePasswordStrength } from '../utils/passwordStrength';
@@ -53,7 +54,8 @@ const ADMIN_PERMISSIONS = [
 ];
 
 export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
-  const { db, updateSettings, updateAdminPassword } = useLibrary();
+  const { apiFetch } = useAuth();
+  const { db, updateSettings, showToast } = useLibrary();
   const today = todayISO();
 
   const [adminName, setAdminName] = useState(db.settings.adminName);
@@ -79,6 +81,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
   const [showCurrentPass, setShowCurrentPass] = useState(false);
   const [showNewPass, setShowNewPass] = useState(false);
   const [passwordError, setPasswordError] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
 
   useEffect(() => {
     setAdminName(db.settings.adminName);
@@ -131,7 +134,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
     });
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError('');
     const strength = evaluatePasswordStrength(newPassword);
@@ -143,14 +146,25 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
       setPasswordError('New password and confirmation do not match.');
       return;
     }
-    const res = updateAdminPassword(currentPassword, newPassword);
-    if (!res.ok) {
-      setPasswordError(res.message);
-      return;
+    setUpdatingPassword(true);
+    try {
+      const res = await apiFetch<{ message: string }>('/api/auth/admin/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword,
+        }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      showToast('success', res.message || 'Admin password updated.');
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setUpdatingPassword(false);
     }
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
   };
 
   return (
@@ -431,7 +445,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
 
           {/* Admin Password Security Card */}
           <form
-            onSubmit={handleChangePassword}
+            onSubmit={(e) => void handleChangePassword(e)}
             className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5 space-y-4"
           >
             <div className="flex items-start justify-between gap-3 border-b border-[#1E293B]/10 pb-4">
@@ -528,13 +542,15 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
               <button
                 type="submit"
                 disabled={
+                  updatingPassword ||
+                  !currentPassword ||
                   !evaluatePasswordStrength(newPassword).isStrong ||
                   newPassword !== confirmPassword
                 }
                 className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#0F172A]/20 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-[#0F172A] hover:text-white disabled:cursor-not-allowed disabled:opacity-50 w-fit whitespace-nowrap"
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                <span>Update Admin Password</span>
+                <span>{updatingPassword ? 'Updating...' : 'Update Admin Password'}</span>
               </button>
             </div>
           </form>

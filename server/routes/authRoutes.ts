@@ -3,6 +3,13 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.ts';
 import {
+  ensureCloudSynced,
+  pushOtpToCloudById,
+  pushSessionToCloud,
+  pushUserToCloudByUniversityId,
+} from '../cloudSync.ts';
+import {
+  hashOpaqueToken,
   hashPassword,
   normalizeOneTimePassword,
   signOtpSetupToken,
@@ -10,7 +17,7 @@ import {
   verifyOtpSetupToken,
   verifyPassword,
 } from '../security.ts';
-import { getSanitizedUserById, requireAuth } from '../middleware.ts';
+import { getSanitizedUserById, requireAuth, requireRoles } from '../middleware.ts';
 import type { AuthedRequest } from '../middleware.ts';
 
 export const authRouter = Router();
@@ -57,12 +64,25 @@ const loginSchema = z.object({
   role: z.enum(['student', 'teacher', 'admin']).optional(),
 });
 
-const setupAdminSchema = z
+const changeAdminPasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Current password is required.').max(128),
+    newPassword: strongPasswordSchema,
+    confirmPassword: z.string().min(8, 'Confirm your new password.').max(128),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'New password and confirmation do not match.',
+    path: ['confirmPassword'],
+  });
+
+const createAdminSchema = z
   .object({
     fullName: z.string().trim().min(2, 'Full name is required.').max(100),
     email: z.string().trim().email('Enter a valid email address.').max(120),
+    designation: z.string().trim().min(2, 'Designation is required.').max(80).optional().default('Assistant Librarian'),
+    phone: z.string().trim().max(30).optional().default(''),
     password: strongPasswordSchema,
-    confirmPassword: z.string().min(8, 'Confirm your password.').max(128),
+    confirmPassword: z.string().min(8, 'Confirm the password.').max(128),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match.',
@@ -151,8 +171,25 @@ function lookupUmsTeacher(teacherId: string) {
     | undefined;
 }
 
-// Public status endpoint for first-run admin claim + non-sensitive sample UMS IDs for easy localhost testing
-authRouter.get('/bootstrap-status', (_req, res: Response) => {
+function generateNextAdminUniversityId(): string {
+  const existing = db
+    .prepare("SELECT university_id FROM users WHERE role = 'admin'")
+    .all() as Array<{ university_id: string }>;
+  let maxNum = 0;
+  for (const row of existing) {
+    const m = row.university_id.match(/(\d+)$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return `PUB-LIB-ADM-${String(maxNum + 1).padStart(2, '0')}`;
+}
+
+// Public status endpoint
+authRouter.get('/bootstrap-status', async (_req, res: Response) => {
+  await ensureCloudSynced(false);
+
   const adminCount = (
     db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").get() as {
       count: number;
@@ -187,73 +224,23 @@ authRouter.get('/bootstrap-status', (_req, res: Response) => {
 
   res.json({
     adminConfigured: adminCount > 0,
-    envLocked: Boolean(process.env.ADMIN_INITIAL_PASSWORD?.trim()),
+    envLocked: true,
     sampleStudents,
     sampleTeachers,
   });
 });
 
-// One-time secure first-run Admin setup (locks permanently once claimed or when ADMIN_INITIAL_PASSWORD env is set)
-authRouter.post('/setup-admin', (req, res: Response) => {
-  if (process.env.ADMIN_INITIAL_PASSWORD?.trim()) {
-    res.status(403).json({
-      error: 'Administrator password is managed via server environment configuration.',
-    });
-    return;
-  }
-
-  const parsed = setupAdminSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid admin setup input.' });
-    return;
-  }
-
-  const existingAdmin = db
-    .prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
-    .get() as { id: number } | undefined;
-
-  if (existingAdmin) {
-    res.status(409).json({
-      error: 'Administrator account has already been configured. Please sign in.',
-    });
-    return;
-  }
-
-  const { fullName, email, password } = parsed.data;
-  const passwordHash = hashPassword(password);
-
-  try {
-    const result = db
-      .prepare(
-        `INSERT INTO users (
-          role, university_id, full_name, email, phone, password_hash,
-          verification_status, ums_matched, designation, verified_at
-        ) VALUES ('admin', 'PUB-LIB-ADM-01', ?, ?, '+880 1713-377076', ?, 'Verified', 1, 'Chief Librarian', datetime('now'))`
-      )
-      .run(fullName, email.toLowerCase(), passwordHash);
-
-    const userId = Number(result.lastInsertRowid);
-    const user = getSanitizedUserById(userId);
-    if (!user) {
-      res.status(500).json({ error: 'Unable to load newly created admin profile.' });
-      return;
-    }
-
-    const token = signSessionToken(user.id, user.role, user.universityId);
-    res.status(201).json({
-      status: 'Verified',
-      message: 'Verified — Administrator account initialized and signed in.',
-      token,
-      user,
-    });
-  } catch (err) {
-    console.error('[auth/setup-admin]', err);
-    res.status(409).json({ error: 'An account with that email address already exists.' });
-  }
+// Public unauthenticated admin setup is disabled — default admin signs in and manages passwords/admins from Settings
+authRouter.post('/setup-admin', (_req, res: Response) => {
+  res.status(403).json({
+    error: 'Direct admin setup is disabled. Sign in as an administrator and manage admin accounts from Settings.',
+  });
 });
 
-// Check a Student ID or Teacher ID against UMS before registering
-authRouter.post('/check-ums', (req, res: Response) => {
+// Check a Student ID or Teacher ID against UMS
+authRouter.post('/check-ums', async (req, res: Response) => {
+  await ensureCloudSynced(false);
+
   const parsed = checkUmsSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -335,7 +322,10 @@ authRouter.post('/check-ums', (req, res: Response) => {
 });
 
 // Step 1 of user onboarding/reset: Verify Admin-issued One-Time Password (OTP)
-authRouter.post('/verify-otp', (req, res: Response) => {
+authRouter.post('/verify-otp', async (req, res: Response) => {
+  // Always pull latest cloud state so OTP issued on another device is immediately available
+  await ensureCloudSynced(true);
+
   const parsed = verifyOtpSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -405,15 +395,16 @@ authRouter.post('/verify-otp', (req, res: Response) => {
 
   const otpRow = db
     .prepare(
-      `SELECT id, otp_hash, attempts, max_attempts, expires_at
+      `SELECT id, cloud_id, otp_hash, attempts, max_attempts, expires_at
        FROM one_time_passwords
        WHERE role = ? AND lower(university_id) = lower(?) AND used_at IS NULL
-       ORDER BY id DESC
+       ORDER BY created_at DESC, id DESC
        LIMIT 1`
     )
     .get(role, canonicalId) as
     | {
         id: number;
+        cloud_id: string;
         otp_hash: string;
         attempts: number;
         max_attempts: number;
@@ -447,7 +438,12 @@ authRouter.post('/verify-otp', (req, res: Response) => {
 
   const normalizedOtp = normalizeOneTimePassword(otp);
   if (!verifyPassword(normalizedOtp, otpRow.otp_hash)) {
-    db.prepare('UPDATE one_time_passwords SET attempts = attempts + 1 WHERE id = ?').run(otpRow.id);
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE one_time_passwords SET attempts = attempts + 1, updated_at = ? WHERE id = ?').run(
+      nowIso,
+      otpRow.id
+    );
+    await pushOtpToCloudById(otpRow.id);
     const remaining = Math.max(0, otpRow.max_attempts - (otpRow.attempts + 1));
     res.status(401).json({
       status: 'Invalid ID',
@@ -459,17 +455,27 @@ authRouter.post('/verify-otp', (req, res: Response) => {
     return;
   }
 
-  const setupToken = signOtpSetupToken(otpRow.id, role, canonicalId);
+  const signedSetup = signOtpSetupToken(otpRow.id, role, canonicalId, otpRow.cloud_id || undefined);
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `UPDATE one_time_passwords
+     SET setup_token_hash = ?, setup_token_expires_at = ?, updated_at = ?
+     WHERE id = ?`
+  ).run(signedSetup.tokenHash, signedSetup.expiresAtIso, nowIso, otpRow.id);
+  await pushOtpToCloudById(otpRow.id);
+
   res.status(200).json({
     status: 'Verified',
     message: 'Verified — One-Time Password confirmed. Set your new password below.',
-    setupToken,
+    setupToken: signedSetup.token,
     profile,
   });
 });
 
 // Step 2 of user onboarding/reset: Consume OTP atomically & set new password + confirm password
-authRouter.post('/complete-otp-setup', (req, res: Response) => {
+authRouter.post('/complete-otp-setup', async (req, res: Response) => {
+  await ensureCloudSynced(true);
+
   const parsed = completeOtpSetupSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -480,27 +486,71 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
   }
 
   const { setupToken, password } = parsed.data;
+  const setupTokenHash = hashOpaqueToken(setupToken);
   const tokenPayload = verifyOtpSetupToken(setupToken);
-  if (!tokenPayload) {
+
+  // Resolve OTP row via signed HMAC payload OR cross-instance synced setup_token_hash
+  let targetOtp:
+    | { id: number; role: 'student' | 'teacher'; university_id: string }
+    | undefined;
+
+  if (tokenPayload) {
+    targetOtp = db
+      .prepare(
+        `SELECT id, role, university_id
+         FROM one_time_passwords
+         WHERE (id = ? OR (cloud_id <> '' AND cloud_id = ?))
+           AND role = ?
+           AND lower(university_id) = lower(?)
+           AND used_at IS NULL
+           AND attempts < max_attempts
+           AND expires_at > datetime('now')
+         LIMIT 1`
+      )
+      .get(
+        tokenPayload.otpId,
+        tokenPayload.otpCloudId || '',
+        tokenPayload.role,
+        tokenPayload.universityId
+      ) as { id: number; role: 'student' | 'teacher'; university_id: string } | undefined;
+  }
+
+  if (!targetOtp) {
+    targetOtp = db
+      .prepare(
+        `SELECT id, role, university_id
+         FROM one_time_passwords
+         WHERE setup_token_hash = ?
+           AND setup_token_expires_at > ?
+           AND used_at IS NULL
+           AND attempts < max_attempts
+           AND expires_at > datetime('now')
+         LIMIT 1`
+      )
+      .get(setupTokenHash, new Date().toISOString()) as
+      | { id: number; role: 'student' | 'teacher'; university_id: string }
+      | undefined;
+  }
+
+  if (!targetOtp) {
     res.status(401).json({
       status: 'Invalid ID',
-      error: 'OTP verification session expired. Please verify your One-Time Password again.',
+      error: 'OTP verification session expired or already used. Please verify your One-Time Password again.',
     });
     return;
   }
 
+  const nowIso = new Date().toISOString();
   const consumeResult = db
     .prepare(
       `UPDATE one_time_passwords
-       SET used_at = datetime('now')
+       SET used_at = datetime('now'), setup_token_hash = NULL, setup_token_expires_at = NULL, updated_at = ?
        WHERE id = ?
-         AND role = ?
-         AND lower(university_id) = lower(?)
          AND used_at IS NULL
          AND attempts < max_attempts
          AND expires_at > datetime('now')`
     )
-    .run(tokenPayload.otpId, tokenPayload.role, tokenPayload.universityId);
+    .run(nowIso, targetOtp.id);
 
   if (consumeResult.changes !== 1) {
     res.status(401).json({
@@ -510,13 +560,15 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
     return;
   }
 
+  await pushOtpToCloudById(targetOtp.id);
+
   const passwordHash = hashPassword(password);
   const existingUser = db
-    .prepare('SELECT id, role FROM users WHERE lower(university_id) = lower(?) LIMIT 1')
-    .get(tokenPayload.universityId) as { id: number; role: string } | undefined;
+    .prepare('SELECT id, role, university_id FROM users WHERE lower(university_id) = lower(?) LIMIT 1')
+    .get(targetOtp.university_id) as { id: number; role: string; university_id: string } | undefined;
 
   if (existingUser) {
-    if (existingUser.role !== tokenPayload.role) {
+    if (existingUser.role !== targetOtp.role) {
       res.status(403).json({
         status: 'Invalid ID',
         error: 'Account role mismatch. Contact Library Administration.',
@@ -526,19 +578,21 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
 
     db.prepare(
       `UPDATE users
-       SET password_hash = ?, verification_status = 'Verified', ums_matched = 1, verified_at = datetime('now')
+       SET password_hash = ?, verification_status = 'Verified', ums_matched = 1, verified_at = datetime('now'), updated_at = ?
        WHERE id = ?`
-    ).run(passwordHash, existingUser.id);
+    ).run(passwordHash, nowIso, existingUser.id);
+
+    await pushUserToCloudByUniversityId(existingUser.university_id);
 
     res.status(200).json({
       status: 'Verified',
-      message: 'Verified — New password set successfully. You can now sign in.',
+      message: 'Verified — New password set and synced across all devices. You can now sign in.',
     });
     return;
   }
 
-  if (tokenPayload.role === 'student') {
-    const student = lookupUmsStudent(tokenPayload.universityId);
+  if (targetOtp.role === 'student') {
+    const student = lookupUmsStudent(targetOtp.university_id);
     if (!student) {
       res.status(404).json({
         status: 'Invalid ID',
@@ -552,8 +606,8 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
         `INSERT INTO users (
           role, university_id, full_name, email, phone, password_hash,
           verification_status, ums_matched, faculty_id, department_id,
-          program_id, batch_id, section, verified_at
-        ) VALUES ('student', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, ?, ?, datetime('now'))`
+          program_id, batch_id, section, verified_at, updated_at
+        ) VALUES ('student', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, ?, ?, datetime('now'), ?)`
       ).run(
         student.student_id,
         student.full_name,
@@ -564,12 +618,15 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
         student.department_id,
         student.program_id,
         student.batch_id,
-        student.section
+        student.section,
+        nowIso
       );
+
+      await pushUserToCloudByUniversityId(student.student_id);
 
       res.status(201).json({
         status: 'Verified',
-        message: `Verified — Account activated for ${student.full_name}. You can now sign in with your new password.`,
+        message: `Verified — Account activated for ${student.full_name}. You can now sign in from any device.`,
       });
       return;
     } catch (err) {
@@ -579,7 +636,7 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
     }
   }
 
-  const teacher = lookupUmsTeacher(tokenPayload.universityId);
+  const teacher = lookupUmsTeacher(targetOtp.university_id);
   if (!teacher) {
     res.status(404).json({
       status: 'Invalid ID',
@@ -593,8 +650,8 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
       `INSERT INTO users (
         role, university_id, full_name, email, phone, password_hash,
         verification_status, ums_matched, faculty_id, department_id,
-        designation, verified_at
-      ) VALUES ('teacher', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, datetime('now'))`
+        designation, verified_at, updated_at
+      ) VALUES ('teacher', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, datetime('now'), ?)`
     ).run(
       teacher.teacher_id,
       teacher.full_name,
@@ -603,12 +660,15 @@ authRouter.post('/complete-otp-setup', (req, res: Response) => {
       passwordHash,
       teacher.faculty_id,
       teacher.department_id,
-      teacher.designation
+      teacher.designation,
+      nowIso
     );
+
+    await pushUserToCloudByUniversityId(teacher.teacher_id);
 
     res.status(201).json({
       status: 'Verified',
-      message: `Verified — Account activated for ${teacher.full_name}. You can now sign in with your new password.`,
+      message: `Verified — Account activated for ${teacher.full_name}. You can now sign in from any device.`,
     });
   } catch (err) {
     console.error('[auth/complete-otp-setup/teacher]', err);
@@ -624,8 +684,10 @@ authRouter.post('/register', (_req, res: Response) => {
   });
 });
 
-// Unified Verified Login for Student, Teacher, and Admin
-authRouter.post('/login', (req, res: Response) => {
+// Unified Verified Login for Student, Teacher, and Admin (syncs from Firestore for cross-device real-time logins)
+authRouter.post('/login', async (req, res: Response) => {
+  await ensureCloudSynced(true);
+
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -702,14 +764,183 @@ authRouter.post('/login', (req, res: Response) => {
     return;
   }
 
-  const token = signSessionToken(user.id, user.role, user.universityId);
+  const signed = signSessionToken(user.id, user.role, user.universityId);
+  await pushSessionToCloud({
+    tokenHash: signed.tokenHash,
+    role: user.role,
+    universityId: user.universityId,
+    expiresAt: signed.expiresAtIso,
+  });
+
   res.json({
     status: 'Verified',
     message: `Verified — Welcome back, ${user.fullName}.`,
-    token,
+    token: signed.token,
     user,
   });
 });
+
+// Authenticated Admin: Change own password (enforces strong password + real-time Firestore sync)
+authRouter.post(
+  '/admin/change-password',
+  requireAuth,
+  requireRoles('admin'),
+  async (req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(true);
+
+    const parsed = changeAdminPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid password update input.',
+      });
+      return;
+    }
+
+    const adminUser = req.user!;
+    const row = db
+      .prepare("SELECT id, university_id, password_hash FROM users WHERE role = 'admin' AND lower(university_id) = lower(?) LIMIT 1")
+      .get(adminUser.universityId) as
+      | { id: number; university_id: string; password_hash: string }
+      | undefined;
+
+    if (!row) {
+      res.status(404).json({ error: 'Administrator account not found.' });
+      return;
+    }
+
+    if (!verifyPassword(parsed.data.currentPassword, row.password_hash)) {
+      res.status(401).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+
+    const newHash = hashPassword(parsed.data.newPassword);
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(
+      newHash,
+      nowIso,
+      row.id
+    );
+
+    await pushUserToCloudByUniversityId(row.university_id);
+
+    res.json({
+      message: 'Admin password updated and synced across all devices.',
+    });
+  }
+);
+
+// Authenticated Admin: List all Administrator accounts
+authRouter.get(
+  '/admins',
+  requireAuth,
+  requireRoles('admin'),
+  async (_req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(true);
+
+    const admins = db
+      .prepare(
+        `SELECT id, university_id, full_name, email, phone, designation, created_at, updated_at
+         FROM users
+         WHERE role = 'admin'
+         ORDER BY created_at ASC, id ASC`
+      )
+      .all() as Array<{
+      id: number;
+      university_id: string;
+      full_name: string;
+      email: string;
+      phone: string;
+      designation: string | null;
+      created_at: string;
+      updated_at: string;
+    }>;
+
+    res.json({
+      admins: admins.map((a) => ({
+        id: a.id,
+        universityId: a.university_id,
+        fullName: a.full_name,
+        email: a.email,
+        phone: a.phone,
+        designation: a.designation || 'Library Administrator',
+        createdAt: a.created_at,
+      })),
+    });
+  }
+);
+
+// Authenticated Admin: Add another Administrator account (strong password + real-time Firestore sync)
+authRouter.post(
+  '/admins',
+  requireAuth,
+  requireRoles('admin'),
+  async (req: AuthedRequest, res: Response) => {
+    await ensureCloudSynced(true);
+
+    const parsed = createAdminSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid administrator details.',
+      });
+      return;
+    }
+
+    const { fullName, email, designation, phone, password } = parsed.data;
+    const normalizedEmail = email.toLowerCase();
+
+    const duplicate = db
+      .prepare('SELECT id FROM users WHERE lower(email) = lower(?) LIMIT 1')
+      .get(normalizedEmail) as { id: number } | undefined;
+
+    if (duplicate) {
+      res.status(409).json({ error: 'An account with this email address already exists.' });
+      return;
+    }
+
+    const universityId = generateNextAdminUniversityId();
+    const passwordHash = hashPassword(password);
+    const nowIso = new Date().toISOString();
+
+    try {
+      const result = db
+        .prepare(
+          `INSERT INTO users (
+            role, university_id, full_name, email, phone, password_hash,
+            verification_status, ums_matched, designation, verified_at, updated_at
+          ) VALUES ('admin', ?, ?, ?, ?, ?, 'Verified', 1, ?, datetime('now'), ?)`
+        )
+        .run(
+          universityId,
+          fullName,
+          normalizedEmail,
+          phone || '',
+          passwordHash,
+          designation || 'Assistant Librarian',
+          nowIso
+        );
+
+      await pushUserToCloudByUniversityId(universityId);
+
+      const created = getSanitizedUserById(Number(result.lastInsertRowid));
+      res.status(201).json({
+        message: `Administrator account created for ${fullName} (${normalizedEmail}).`,
+        admin: created
+          ? {
+              id: created.id,
+              universityId: created.universityId,
+              fullName: created.fullName,
+              email: created.email,
+              phone: created.phone,
+              designation: created.designation || 'Assistant Librarian',
+            }
+          : null,
+      });
+    } catch (err) {
+      console.error('[auth/admins/create]', err);
+      res.status(409).json({ error: 'Unable to create administrator account. Email may already exist.' });
+    }
+  }
+);
 
 // Return active verified session profile
 authRouter.get('/me', requireAuth, (req: AuthedRequest, res: Response) => {

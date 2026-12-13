@@ -56,6 +56,36 @@ if (!studentCols.some((col) => col.name === 'mother_phone')) {
   db.exec("ALTER TABLE ums_students ADD COLUMN mother_phone TEXT NOT NULL DEFAULT '';");
 }
 
+const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+if (!userCols.some((col) => col.name === 'updated_at')) {
+  db.exec("ALTER TABLE users ADD COLUMN updated_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z';");
+}
+
+const otpCols = db.prepare('PRAGMA table_info(one_time_passwords)').all() as Array<{ name: string }>;
+if (!otpCols.some((col) => col.name === 'cloud_id')) {
+  db.exec("ALTER TABLE one_time_passwords ADD COLUMN cloud_id TEXT NOT NULL DEFAULT '';");
+}
+if (!otpCols.some((col) => col.name === 'setup_token_hash')) {
+  db.exec("ALTER TABLE one_time_passwords ADD COLUMN setup_token_hash TEXT;");
+}
+if (!otpCols.some((col) => col.name === 'setup_token_expires_at')) {
+  db.exec("ALTER TABLE one_time_passwords ADD COLUMN setup_token_expires_at TEXT;");
+}
+if (!otpCols.some((col) => col.name === 'updated_at')) {
+  db.exec("ALTER TABLE one_time_passwords ADD COLUMN updated_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z';");
+}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    role TEXT NOT NULL CHECK (role IN ('student', 'teacher', 'admin')),
+    university_id TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_otp_cloud_id ON one_time_passwords(cloud_id);
+`);
+
 function escapePdfText(text: string): string {
   return text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 }
@@ -1021,29 +1051,30 @@ function seedRelationalData(): void {
     }
   }
 
-  // If ADMIN_INITIAL_PASSWORD is provided via server env, ensure admin user is synced securely
-  const envAdminPass = process.env.ADMIN_INITIAL_PASSWORD?.trim();
-  const envAdminEmail = (
+  // Ensure a default Administrator account exists out of the box (never overwrites an existing admin's changed password)
+  const defaultAdminEmail = (
     process.env.ADMIN_EMAIL?.trim() || 'library@pundrauniversity.edu.bd'
   ).toLowerCase();
+  const initialAdminPassword =
+    process.env.ADMIN_INITIAL_PASSWORD?.trim() || 'Admin@123';
 
-  if (envAdminPass && envAdminPass.length >= 6) {
-    const existingAdmin = db
-      .prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
-      .get() as { id: number } | undefined;
-    const hash = hashPassword(envAdminPass);
-    if (!existingAdmin) {
-      db.prepare(
-        `INSERT INTO users (
-          role, university_id, full_name, email, phone, password_hash,
-          verification_status, ums_matched, designation, verified_at
-        ) VALUES ('admin', 'PUB-LIB-ADM-01', 'Md. Rafiqul Islam', ?, '+880 1713-377076', ?, 'Verified', 1, 'Chief Librarian', datetime('now'))`
-      ).run(envAdminEmail, hash);
-    } else {
-      db.prepare(
-        `UPDATE users SET email = ?, password_hash = ?, verification_status = 'Verified' WHERE id = ?`
-      ).run(envAdminEmail, hash, existingAdmin.id);
+  const existingAdminCount = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").get() as {
+      count: number;
     }
+  ).count;
+
+  if (existingAdminCount === 0) {
+    const hash = hashPassword(initialAdminPassword);
+    db.prepare(
+      `INSERT OR IGNORE INTO users (
+        role, university_id, full_name, email, phone, password_hash,
+        verification_status, ums_matched, designation, verified_at, updated_at
+      ) VALUES (
+        'admin', 'PUB-LIB-ADM-01', 'Md. Rafiqul Islam', ?, '+880 1713-377076', ?,
+        'Verified', 1, 'Chief Librarian', datetime('now'), '2026-01-01T00:00:00.000Z'
+      )`
+    ).run(defaultAdminEmail, hash);
   }
 }
 

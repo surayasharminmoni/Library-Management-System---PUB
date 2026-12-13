@@ -176,6 +176,66 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && isValidId(notificationId);
     }
 
+    // Cross-Device Real-Time Portal Accounts (salted scrypt hashes only — never plaintext passwords)
+    match /portal_accounts/{accountId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(accountId)
+        && request.resource.data.id == accountId
+        && request.resource.data.role in ['student', 'teacher', 'admin']
+        && isNonEmptyString(request.resource.data.universityId, 80)
+        && isNonEmptyString(request.resource.data.email, 200)
+        && isNonEmptyString(request.resource.data.passwordHash, 300)
+        && request.resource.data.verificationStatus in ['Verified', 'Pending', 'Rejected'];
+      allow delete: if false;
+    }
+
+    // Cross-Device Real-Time Admin OTPs (salted scrypt OTP hashes only)
+    match /portal_otps/{otpId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(otpId)
+        && request.resource.data.id == otpId
+        && request.resource.data.role in ['student', 'teacher']
+        && isNonEmptyString(request.resource.data.universityId, 80)
+        && isNonEmptyString(request.resource.data.otpHash, 300);
+      allow delete: if isAuthenticated() && isValidId(otpId);
+    }
+
+    // Cross-Instance Session Verifications (SHA-256 token hashes only)
+    match /portal_sessions/{sessionId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(sessionId)
+        && request.resource.data.id == sessionId
+        && request.resource.data.role in ['student', 'teacher', 'admin']
+        && isNonEmptyString(request.resource.data.tokenHash, 128)
+        && isNonEmptyString(request.resource.data.universityId, 80);
+      allow delete: if isAuthenticated() && isValidId(sessionId);
+    }
+
+    // Cross-Device UMS Student Directory Sync
+    match /ums_students_sync/{studentDocId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(studentDocId)
+        && request.resource.data.id == studentDocId
+        && isNonEmptyString(request.resource.data.studentId, 60)
+        && isNonEmptyString(request.resource.data.fullName, 200);
+      allow delete: if false;
+    }
+
+    // Cross-Device UMS Teacher Directory Sync
+    match /ums_teachers_sync/{teacherDocId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && isValidId(teacherDocId)
+        && request.resource.data.id == teacherDocId
+        && isNonEmptyString(request.resource.data.teacherId, 60)
+        && isNonEmptyString(request.resource.data.fullName, 200);
+      allow delete: if false;
+    }
+
     // Deny all other paths by default
     match /{document=**} {
       allow read, write: if false;

@@ -74,6 +74,13 @@ const VALID_AUDIT_CATEGORIES: AuditLogCategory[] = [
   'system',
 ];
 
+function isSystemSyncFirestoreDoc(data: Record<string, unknown>): boolean {
+  return (
+    data.isSystemSync === true ||
+    (typeof data.id === 'string' && data.id.startsWith('sync-'))
+  );
+}
+
 function isAuditLogFirestoreDoc(data: Record<string, unknown>): boolean {
   return (
     data.isAuditLog === true ||
@@ -136,6 +143,9 @@ function partitionNotificationsAndAuditLogs(
   const auditLogs: AuditLogEntry[] = [];
 
   for (const data of docs) {
+    if (isSystemSyncFirestoreDoc(data)) {
+      continue;
+    }
     if (isAuditLogFirestoreDoc(data)) {
       auditLogs.push(firestoreDocToAuditLog(data));
     } else {
@@ -268,6 +278,9 @@ export async function replaceAllFirestoreDatabase(nextDb: LibraryDatabase): Prom
     const colName = collectionNames[idx];
     const keepIds = nextIdMap[colName];
     snap.forEach((docSnap) => {
+      if (colName === FIRESTORE_COLLECTIONS.notifications && docSnap.id.startsWith('sync-')) {
+        return;
+      }
       if (!keepIds.has(docSnap.id)) {
         deleteOps.push({
           type: 'delete',
