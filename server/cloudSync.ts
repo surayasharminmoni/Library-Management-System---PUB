@@ -3,12 +3,21 @@ import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
+  getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   getFirestore,
+  initializeFirestore,
   onSnapshot,
   setDoc,
+  type DocumentReference,
+  type DocumentSnapshot,
   type Firestore,
+  type Query,
+  type QuerySnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from './db.ts';
@@ -128,6 +137,7 @@ let lastSyncedAt: string | null = null;
 let lastSyncTimestampMs = 0;
 let realtimeActive = false;
 let realtimeUnsubscribers: Unsubscribe[] = [];
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 function isPermissionDenied(error: unknown): boolean {
   const code =
@@ -183,23 +193,65 @@ function getFirestoreClient(): { app: FirebaseApp; auth: Auth; fs: Firestore } {
     const existing = getApps().find((a) => a.name === SERVER_FIREBASE_APP_NAME);
     firebaseApp = existing ?? initializeApp(FIREBASE_CONFIG, SERVER_FIREBASE_APP_NAME);
     firebaseAuth = getAuth(firebaseApp);
-    firestore = getFirestore(firebaseApp);
+    try {
+      // Auto-detect long-polling so Node.js on Cloud Run / serverless never stalls on idle WebChannel streams
+      firestore = initializeFirestore(firebaseApp, {
+        experimentalAutoDetectLongPolling: true,
+      });
+    } catch {
+      firestore = getFirestore(firebaseApp);
+    }
   }
   return { app: firebaseApp, auth: firebaseAuth!, fs: firestore! };
+}
+
+async function ensureFirebaseAuth(forceRefresh = false): Promise<void> {
+  const { auth } = getFirestoreClient();
+  if (!auth.currentUser) {
+    await signInAnonymously(auth);
+    return;
+  }
+  if (forceRefresh) {
+    try {
+      await auth.currentUser.getIdToken(true);
+    } catch {
+      await signInAnonymously(auth);
+    }
+  }
+}
+
+async function fetchCollectionFresh(q: Query): Promise<QuerySnapshot> {
+  try {
+    return await getDocsFromServer(q);
+  } catch (err) {
+    if (isPermissionDenied(err)) {
+      throw err;
+    }
+    return await getDocs(q);
+  }
+}
+
+async function fetchDocFresh(ref: DocumentReference): Promise<DocumentSnapshot> {
+  try {
+    return await getDocFromServer(ref);
+  } catch (err) {
+    if (isPermissionDenied(err)) {
+      throw err;
+    }
+    return await getDoc(ref);
+  }
 }
 
 async function initCloudChannel(): Promise<SyncChannelMode> {
   if (initPromise) return initPromise;
   initPromise = (async () => {
     try {
-      const { auth, fs } = getFirestoreClient();
-      if (!auth.currentUser) {
-        await signInAnonymously(auth);
-      }
+      const { fs } = getFirestoreClient();
+      await ensureFirebaseAuth(false);
 
       // Probe whether dedicated collections are enabled in firestore.rules
       try {
-        await getDocs(collection(fs, DEDICATED_COLLECTIONS.accounts));
+        await fetchCollectionFresh(collection(fs, DEDICATED_COLLECTIONS.accounts));
         syncMode = 'dedicated';
         return syncMode;
       } catch (err) {
@@ -210,7 +262,7 @@ async function initCloudChannel(): Promise<SyncChannelMode> {
 
       // Seamless real-time fallback channel using existing authenticated notifications rules
       try {
-        await getDocs(collection(fs, 'notifications'));
+        await fetchCollectionFresh(collection(fs, 'notifications'));
         syncMode = 'notifications-channel';
         return syncMode;
       } catch (err) {
@@ -313,7 +365,15 @@ function applyAccountToSqlite(rec: CloudAccountRecord): void {
       try {
         db.prepare('DELETE FROM users WHERE id = ?').run(byEmail.id);
       } catch {
-        // Ignore if referenced by foreign key
+        // Fallback when referenced by foreign key: free the unique email slot safely
+        try {
+          db.prepare('UPDATE users SET email = ? WHERE id = ?').run(
+            `archived-${byEmail.id}-${Date.now()}@local.invalid`,
+            byEmail.id
+          );
+        } catch {
+          // Ignore
+        }
       }
     }
   }
@@ -596,25 +656,7 @@ async function writeCloudRecord(
       ? sanitizedPayload.updatedAt
       : new Date().toISOString();
 
-  const executeWrite = async () => {
-    if (mode === 'dedicated') {
-      const colMap: Record<SyncKind, string> = {
-        account: DEDICATED_COLLECTIONS.accounts,
-        otp: DEDICATED_COLLECTIONS.otps,
-        session: DEDICATED_COLLECTIONS.sessions,
-        student: DEDICATED_COLLECTIONS.students,
-        teacher: DEDICATED_COLLECTIONS.teachers,
-      };
-      const docId = safeDocId(kind.slice(0, 3), key);
-      await setDoc(doc(fs, colMap[kind], docId), {
-        id: docId,
-        ...sanitizedPayload,
-        updatedAt,
-      });
-      return;
-    }
-
-    // Notifications channel (works immediately with existing Firestore rules)
+  const writeToNotificationsChannel = async () => {
     const docId = safeDocId(`sync-${kind.slice(0, 3)}`, key);
     await setDoc(doc(fs, 'notifications', docId), {
       id: docId,
@@ -631,16 +673,44 @@ async function writeCloudRecord(
     });
   };
 
+  const executeWrite = async () => {
+    await ensureFirebaseAuth(false);
+    if (mode === 'dedicated') {
+      const colMap: Record<SyncKind, string> = {
+        account: DEDICATED_COLLECTIONS.accounts,
+        otp: DEDICATED_COLLECTIONS.otps,
+        session: DEDICATED_COLLECTIONS.sessions,
+        student: DEDICATED_COLLECTIONS.students,
+        teacher: DEDICATED_COLLECTIONS.teachers,
+      };
+      const docId = safeDocId(kind.slice(0, 3), key);
+      await setDoc(doc(fs, colMap[kind], docId), {
+        id: docId,
+        ...sanitizedPayload,
+        updatedAt,
+      });
+      // Mirror auth-critical records to notifications channel so any older instance stays synced
+      if (kind === 'account' || kind === 'otp' || kind === 'session') {
+        try {
+          await writeToNotificationsChannel();
+        } catch {
+          // Best-effort mirror
+        }
+      }
+      return;
+    }
+
+    // Notifications channel (works immediately with existing Firestore rules)
+    await writeToNotificationsChannel();
+  };
+
   try {
     await executeWrite();
     return true;
   } catch (firstErr) {
-    // Retry once on transient network/auth glitches
+    // Force-refresh Firebase auth token and retry once on transient auth/network glitches
     try {
-      const { auth } = getFirestoreClient();
-      if (!auth.currentUser) {
-        await signInAnonymously(auth);
-      }
+      await ensureFirebaseAuth(true);
       await executeWrite();
       return true;
     } catch {
@@ -722,17 +792,18 @@ function readLocalAccountRecord(universityId: string): CloudAccountRecord | null
   };
 }
 
-export async function pushUserToCloudByUniversityId(universityId: string): Promise<void> {
+export async function pushUserToCloudByUniversityId(universityId: string): Promise<boolean> {
   const rec = readLocalAccountRecord(universityId);
-  if (!rec) return;
+  if (!rec) return false;
   try {
-    await writeCloudRecord(
+    return await writeCloudRecord(
       'account',
       rec.universityId,
       rec as unknown as Record<string, unknown>
     );
   } catch (err) {
     console.warn('[cloudSync] Failed to push user:', err);
+    return false;
   }
 }
 
@@ -806,6 +877,81 @@ export async function pushSessionToCloud(session: {
     });
   } catch (err) {
     console.warn('[cloudSync] Failed to push session:', err);
+  }
+}
+
+export async function deleteSessionFromCloud(tokenHash: string): Promise<void> {
+  try {
+    db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
+  } catch {
+    // ignore local delete errors
+  }
+
+  const mode = await initCloudChannel();
+  if (mode === 'offline') return;
+  const { fs } = getFirestoreClient();
+  const key = tokenHash.slice(0, 24);
+
+  try {
+    await ensureFirebaseAuth(false);
+    if (mode === 'dedicated') {
+      const docId = safeDocId('ses', key);
+      await deleteDoc(doc(fs, DEDICATED_COLLECTIONS.sessions, docId)).catch(() => undefined);
+    }
+    const notifDocId = safeDocId('sync-ses', key);
+    await deleteDoc(doc(fs, 'notifications', notifDocId)).catch(() => undefined);
+  } catch {
+    // Best-effort cloud revocation
+  }
+}
+
+/**
+ * Direct server-side document fetch for a specific University ID.
+ * Guarantees sub-second cross-device password visibility bypassing collection caches.
+ */
+export async function pullAccountFromCloudByKey(universityId: string): Promise<boolean> {
+  const cleanKey = universityId.trim();
+  if (!cleanKey) return false;
+
+  const mode = await initCloudChannel();
+  if (mode === 'offline') return false;
+  const { fs } = getFirestoreClient();
+
+  const tryFetch = async (): Promise<boolean> => {
+    await ensureFirebaseAuth(false);
+    let found = false;
+
+    if (mode === 'dedicated') {
+      const docId = safeDocId('acc', cleanKey);
+      const snap = await fetchDocFresh(doc(fs, DEDICATED_COLLECTIONS.accounts, docId));
+      if (snap.exists()) {
+        applyAccountToSqlite(snap.data() as CloudAccountRecord);
+        found = true;
+      }
+    }
+
+    const notifDocId = safeDocId('sync-acc', cleanKey);
+    const notifSnap = await fetchDocFresh(doc(fs, 'notifications', notifDocId));
+    if (notifSnap.exists()) {
+      const data = notifSnap.data() as Record<string, unknown>;
+      if (data.isSystemSync === true && data.syncKind === 'account' && data.syncPayload) {
+        applyAccountToSqlite(data.syncPayload as CloudAccountRecord);
+        found = true;
+      }
+    }
+
+    return found;
+  };
+
+  try {
+    return await tryFetch();
+  } catch {
+    try {
+      await ensureFirebaseAuth(true);
+      return await tryFetch();
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -921,6 +1067,100 @@ async function seedDefaultAdminToCloudIfMissing(cloudHasAnyAdmin: boolean): Prom
 
 let inFlightSync: Promise<void> | null = null;
 
+async function executeFreshCloudPull(): Promise<void> {
+  const mode = await initCloudChannel();
+  if (mode === 'offline') return;
+  const { fs } = getFirestoreClient();
+
+  let cloudHasAnyAdmin = false;
+
+  const runPull = async () => {
+    await ensureFirebaseAuth(false);
+    if (mode === 'dedicated') {
+      const [accSnap, otpSnap, sessSnap, stuSnap, tchSnap] = await Promise.all([
+        fetchCollectionFresh(collection(fs, DEDICATED_COLLECTIONS.accounts)),
+        fetchCollectionFresh(collection(fs, DEDICATED_COLLECTIONS.otps)),
+        fetchCollectionFresh(collection(fs, DEDICATED_COLLECTIONS.sessions)),
+        fetchCollectionFresh(collection(fs, DEDICATED_COLLECTIONS.students)),
+        fetchCollectionFresh(collection(fs, DEDICATED_COLLECTIONS.teachers)),
+      ]);
+
+      stuSnap.forEach((d) => applyStudentToSqlite(d.data() as CloudUmsStudentRecord));
+      tchSnap.forEach((d) => applyTeacherToSqlite(d.data() as CloudUmsTeacherRecord));
+      accSnap.forEach((d) => {
+        const rec = d.data() as CloudAccountRecord;
+        if (rec.role === 'admin') cloudHasAnyAdmin = true;
+        applyAccountToSqlite(rec);
+      });
+      otpSnap.forEach((d) => applyOtpToSqlite(d.data() as CloudOtpRecord));
+      sessSnap.forEach((d) => applySessionToSqlite(d.data() as CloudSessionRecord));
+
+      // Also check notifications channel to stay seamlessly compatible with any pre-rules sync docs
+      try {
+        const legacySnap = await fetchCollectionFresh(collection(fs, 'notifications'));
+        legacySnap.forEach((d) => {
+          const data = d.data() as Record<string, unknown>;
+          if (data.isSystemSync === true && typeof data.syncKind === 'string' && data.syncPayload) {
+            const kind = data.syncKind as SyncKind;
+            if (kind === 'account' && (data.syncPayload as CloudAccountRecord).role === 'admin') {
+              cloudHasAnyAdmin = true;
+            }
+            applySyncPayload(kind, data.syncPayload);
+          }
+        });
+      } catch {
+        // Ignore legacy check errors
+      }
+    } else {
+      const notifSnap = await fetchCollectionFresh(collection(fs, 'notifications'));
+      const pendingByKind: Record<SyncKind, unknown[]> = {
+        student: [],
+        teacher: [],
+        account: [],
+        otp: [],
+        session: [],
+      };
+
+      notifSnap.forEach((d) => {
+        const data = d.data() as Record<string, unknown>;
+        if (data.isSystemSync === true && typeof data.syncKind === 'string' && data.syncPayload) {
+          const kind = data.syncKind as SyncKind;
+          if (kind in pendingByKind) {
+            pendingByKind[kind].push(data.syncPayload);
+          }
+        }
+      });
+
+      for (const s of pendingByKind.student) applyStudentToSqlite(s as CloudUmsStudentRecord);
+      for (const t of pendingByKind.teacher) applyTeacherToSqlite(t as CloudUmsTeacherRecord);
+      for (const a of pendingByKind.account) {
+        const rec = a as CloudAccountRecord;
+        if (rec.role === 'admin') cloudHasAnyAdmin = true;
+        applyAccountToSqlite(rec);
+      }
+      for (const o of pendingByKind.otp) applyOtpToSqlite(o as CloudOtpRecord);
+      for (const se of pendingByKind.session) applySessionToSqlite(se as CloudSessionRecord);
+    }
+  };
+
+  try {
+    await runPull();
+    await seedDefaultAdminToCloudIfMissing(cloudHasAnyAdmin);
+    lastSyncTimestampMs = Date.now();
+    lastSyncedAt = new Date(lastSyncTimestampMs).toISOString();
+  } catch (firstErr) {
+    try {
+      await ensureFirebaseAuth(true);
+      await runPull();
+      await seedDefaultAdminToCloudIfMissing(cloudHasAnyAdmin);
+      lastSyncTimestampMs = Date.now();
+      lastSyncedAt = new Date(lastSyncTimestampMs).toISOString();
+    } catch (retryErr) {
+      console.warn('[cloudSync] Sync pull failed:', retryErr || firstErr);
+    }
+  }
+}
+
 export async function ensureCloudSynced(force = false): Promise<void> {
   const now = Date.now();
   const isServerless = Boolean(process.env.VERCEL);
@@ -936,97 +1176,37 @@ export async function ensureCloudSynced(force = false): Promise<void> {
   }
 
   if (inFlightSync) {
-    return inFlightSync;
-  }
-
-  inFlightSync = (async () => {
-    const mode = await initCloudChannel();
-    if (mode === 'offline') return;
-    const { fs } = getFirestoreClient();
-
-    let cloudHasAnyAdmin = false;
-
-    try {
-      if (mode === 'dedicated') {
-        const [accSnap, otpSnap, sessSnap, stuSnap, tchSnap] = await Promise.all([
-          getDocs(collection(fs, DEDICATED_COLLECTIONS.accounts)),
-          getDocs(collection(fs, DEDICATED_COLLECTIONS.otps)),
-          getDocs(collection(fs, DEDICATED_COLLECTIONS.sessions)),
-          getDocs(collection(fs, DEDICATED_COLLECTIONS.students)),
-          getDocs(collection(fs, DEDICATED_COLLECTIONS.teachers)),
-        ]);
-
-        stuSnap.forEach((d) => applyStudentToSqlite(d.data() as CloudUmsStudentRecord));
-        tchSnap.forEach((d) => applyTeacherToSqlite(d.data() as CloudUmsTeacherRecord));
-        accSnap.forEach((d) => {
-          const rec = d.data() as CloudAccountRecord;
-          if (rec.role === 'admin') cloudHasAnyAdmin = true;
-          applyAccountToSqlite(rec);
-        });
-        otpSnap.forEach((d) => applyOtpToSqlite(d.data() as CloudOtpRecord));
-        sessSnap.forEach((d) => applySessionToSqlite(d.data() as CloudSessionRecord));
-
-        // Also check notifications channel once to seamlessly migrate any pre-rules sync docs
-        try {
-          const legacySnap = await getDocs(collection(fs, 'notifications'));
-          legacySnap.forEach((d) => {
-            const data = d.data() as Record<string, unknown>;
-            if (data.isSystemSync === true && typeof data.syncKind === 'string' && data.syncPayload) {
-              const kind = data.syncKind as SyncKind;
-              if (kind === 'account' && (data.syncPayload as CloudAccountRecord).role === 'admin') {
-                cloudHasAnyAdmin = true;
-              }
-              applySyncPayload(kind, data.syncPayload);
-            }
-          });
-        } catch {
-          // Ignore legacy check errors
-        }
-      } else {
-        const notifSnap = await getDocs(collection(fs, 'notifications'));
-        const pendingByKind: Record<SyncKind, unknown[]> = {
-          student: [],
-          teacher: [],
-          account: [],
-          otp: [],
-          session: [],
-        };
-
-        notifSnap.forEach((d) => {
-          const data = d.data() as Record<string, unknown>;
-          if (data.isSystemSync === true && typeof data.syncKind === 'string' && data.syncPayload) {
-            const kind = data.syncKind as SyncKind;
-            if (kind in pendingByKind) {
-              pendingByKind[kind].push(data.syncPayload);
-            }
-          }
-        });
-
-        for (const s of pendingByKind.student) applyStudentToSqlite(s as CloudUmsStudentRecord);
-        for (const t of pendingByKind.teacher) applyTeacherToSqlite(t as CloudUmsTeacherRecord);
-        for (const a of pendingByKind.account) {
-          const rec = a as CloudAccountRecord;
-          if (rec.role === 'admin') cloudHasAnyAdmin = true;
-          applyAccountToSqlite(rec);
-        }
-        for (const o of pendingByKind.otp) applyOtpToSqlite(o as CloudOtpRecord);
-        for (const se of pendingByKind.session) applySessionToSqlite(se as CloudSessionRecord);
-      }
-
-      await seedDefaultAdminToCloudIfMissing(cloudHasAnyAdmin);
-
-      lastSyncTimestampMs = Date.now();
-      lastSyncedAt = new Date(lastSyncTimestampMs).toISOString();
-    } catch (err) {
-      console.warn('[cloudSync] Sync pull failed:', err);
-    }
-  })();
-
-  try {
     await inFlightSync;
-  } finally {
-    inFlightSync = null;
+    // If caller demanded a forced fresh read, never settle for an earlier in-flight snapshot
+    if (!force) {
+      return;
+    }
   }
+
+  const currentRun = executeFreshCloudPull();
+  inFlightSync = currentRun;
+  try {
+    await currentRun;
+  } finally {
+    if (inFlightSync === currentRun) {
+      inFlightSync = null;
+    }
+  }
+}
+
+function scheduleRealtimeReconnect(): void {
+  if (process.env.VERCEL || reconnectTimer) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    void (async () => {
+      try {
+        await ensureFirebaseAuth(true);
+      } catch {
+        // Ignore
+      }
+      startCloudRealtimeSync();
+    })();
+  }, 5000);
 }
 
 export function startCloudRealtimeSync(): void {
@@ -1039,6 +1219,12 @@ export function startCloudRealtimeSync(): void {
 
     const { fs } = getFirestoreClient();
     realtimeActive = true;
+
+    const handleListenerError = (label: string, err: Error) => {
+      console.warn(`[cloudSync] Realtime listener error (${label}):`, err.message);
+      stopCloudRealtimeSync();
+      scheduleRealtimeReconnect();
+    };
 
     try {
       if (mode === 'dedicated') {
@@ -1056,14 +1242,17 @@ export function startCloudRealtimeSync(): void {
               snap.docChanges().forEach((change) => {
                 if (change.type === 'added' || change.type === 'modified') {
                   applySyncPayload(kind, change.doc.data());
+                } else if (change.type === 'removed' && kind === 'session') {
+                  const data = change.doc.data() as Partial<CloudSessionRecord>;
+                  if (data.tokenHash) {
+                    db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(data.tokenHash);
+                  }
                 }
               });
               lastSyncTimestampMs = Date.now();
               lastSyncedAt = new Date(lastSyncTimestampMs).toISOString();
             },
-            (err) => {
-              console.warn(`[cloudSync] Realtime listener error (${colName}):`, err.message);
-            }
+            (err) => handleListenerError(colName, err)
           );
           realtimeUnsubscribers.push(unsub);
         }
@@ -1072,30 +1261,39 @@ export function startCloudRealtimeSync(): void {
           collection(fs, 'notifications'),
           (snap) => {
             snap.docChanges().forEach((change) => {
+              const data = change.doc.data() as Record<string, unknown>;
+              if (data.isSystemSync !== true || typeof data.syncKind !== 'string' || !data.syncPayload) {
+                return;
+              }
               if (change.type === 'added' || change.type === 'modified') {
-                const data = change.doc.data() as Record<string, unknown>;
-                if (data.isSystemSync === true && typeof data.syncKind === 'string' && data.syncPayload) {
-                  applySyncPayload(data.syncKind as SyncKind, data.syncPayload);
+                applySyncPayload(data.syncKind as SyncKind, data.syncPayload);
+              } else if (change.type === 'removed' && data.syncKind === 'session') {
+                const sess = data.syncPayload as Partial<CloudSessionRecord>;
+                if (sess.tokenHash) {
+                  db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(sess.tokenHash);
                 }
               }
             });
             lastSyncTimestampMs = Date.now();
             lastSyncedAt = new Date(lastSyncTimestampMs).toISOString();
           },
-          (err) => {
-            console.warn('[cloudSync] Realtime listener error (notifications):', err.message);
-          }
+          (err) => handleListenerError('notifications', err)
         );
         realtimeUnsubscribers.push(unsub);
       }
     } catch (err) {
       realtimeActive = false;
       console.warn('[cloudSync] Failed to attach realtime listeners:', err);
+      scheduleRealtimeReconnect();
     }
   })();
 }
 
 export function stopCloudRealtimeSync(): void {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
   for (const unsub of realtimeUnsubscribers) {
     try {
       unsub();

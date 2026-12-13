@@ -38,6 +38,7 @@ interface AuthContextValue {
   taxonomy: UmsTaxonomy | null;
   bootstrapStatus: BootstrapStatus | null;
   isLoadingBootstrap: boolean;
+  isRestoringSession: boolean;
   refreshBootstrapStatus: () => Promise<void>;
   refreshTaxonomy: () => Promise<void>;
   checkUmsId: (role: 'student' | 'teacher', universityId: string) => Promise<UmsCheckResult>;
@@ -76,16 +77,20 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  // Security: Keep bearer token strictly in React memory (never persisted in localStorage/sessionStorage)
+  // Security: Keep optional bearer token in React memory only; browser session persistence uses HttpOnly cookie
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<ApiAuthUser | null>(null);
   const [taxonomy, setTaxonomy] = useState<UmsTaxonomy | null>(null);
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus | null>(null);
   const [isLoadingBootstrap, setIsLoadingBootstrap] = useState(true);
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
 
   const refreshBootstrapStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/bootstrap-status');
+      const res = await fetch('/api/auth/bootstrap-status', {
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
       if (res.ok) {
         const data = (await res.json()) as BootstrapStatus;
         setBootstrapStatus(data);
@@ -101,9 +106,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshBootstrapStatus();
   }, [refreshBootstrapStatus]);
 
+  // Restore verified session across page refresh using server-verified HttpOnly cookie
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const res = await fetch('/api/auth/me', {
+          credentials: 'include',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        if (!active) return;
+        if (res.ok) {
+          const contentType = res.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const data = (await res.json()) as { user?: ApiAuthUser };
+            if (data?.user) {
+              setUser(data.user);
+            }
+          }
+        }
+      } catch {
+        // Unauthenticated or transient network error
+      } finally {
+        if (active) {
+          setIsRestoringSession(false);
+        }
+      }
+    };
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const apiFetch = useCallback(
     async <T,>(path: string, init?: RequestInit): Promise<T> => {
       const headers = new Headers(init?.headers || {});
+      headers.set('X-Requested-With', 'XMLHttpRequest');
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
@@ -113,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const res = await fetch(path, {
         ...init,
+        credentials: 'include',
         headers,
       });
 
@@ -134,10 +174,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const apiFetchBlob = useCallback(
     async (path: string): Promise<{ blob: Blob; filename: string; contentType: string }> => {
       const headers = new Headers();
+      headers.set('X-Requested-With', 'XMLHttpRequest');
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
-      const res = await fetch(path, { headers });
+      const res = await fetch(path, { credentials: 'include', headers });
       if (!res.ok) {
         let message = 'Unable to retrieve document file.';
         try {
@@ -159,7 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshTaxonomy = useCallback(async () => {
-    if (!token) {
+    if (!user) {
       setTaxonomy(null);
       return;
     }
@@ -169,15 +210,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Handled per view
     }
-  }, [apiFetch, token]);
+  }, [apiFetch, user]);
 
   useEffect(() => {
-    if (token && user) {
+    if (user) {
       void refreshTaxonomy();
     } else {
       setTaxonomy(null);
     }
-  }, [refreshTaxonomy, token, user]);
+  }, [refreshTaxonomy, user]);
 
   const safeJson = async <T,>(res: Response): Promise<T | null> => {
     const contentType = res.headers.get('content-type') || '';
@@ -194,7 +235,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch('/api/auth/check-ums', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify({ role, universityId }),
         });
         const data = await safeJson<UmsCheckResult>(res);
@@ -224,7 +269,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch('/api/auth/verify-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify(input),
         });
         const data = await safeJson<{
@@ -268,7 +317,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch('/api/auth/complete-otp-setup', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify(input),
         });
         const data = await safeJson<{
@@ -310,7 +363,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify(input),
         });
         const data = await safeJson<{
@@ -351,7 +408,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify({
             identifier,
             password,
@@ -382,6 +443,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         setToken(data.token);
         setUser(data.user);
+        setIsRestoringSession(false);
         return {
           ok: true,
           status: 'Verified',
@@ -408,7 +470,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch('/api/auth/setup-admin', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify(input),
         });
         const data = await safeJson<{
@@ -426,6 +492,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         setToken(data.token);
         setUser(data.user);
+        setIsRestoringSession(false);
         void refreshBootstrapStatus();
         return {
           ok: true,
@@ -443,10 +510,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logoutUser = useCallback(() => {
+    const activeToken = token;
     setToken(null);
     setUser(null);
     setTaxonomy(null);
-  }, []);
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (activeToken) {
+      headers.Authorization = `Bearer ${activeToken}`;
+    }
+    void fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+    }).catch(() => undefined);
+  }, [token]);
 
   return (
     <AuthContext.Provider
@@ -456,6 +535,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         taxonomy,
         bootstrapStatus,
         isLoadingBootstrap,
+        isRestoringSession,
         refreshBootstrapStatus,
         refreshTaxonomy,
         checkUmsId,

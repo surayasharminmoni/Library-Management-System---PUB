@@ -3,7 +3,9 @@ import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.ts';
 import {
+  deleteSessionFromCloud,
   ensureCloudSynced,
+  pullAccountFromCloudByKey,
   pushOtpToCloudById,
   pushSessionToCloud,
   pushUserToCloudByUniversityId,
@@ -17,10 +19,52 @@ import {
   verifyOtpSetupToken,
   verifyPassword,
 } from '../security.ts';
-import { getSanitizedUserById, requireAuth, requireRoles } from '../middleware.ts';
+import {
+  extractAuthToken,
+  getSanitizedUserById,
+  hasValidCookieCsrf,
+  requireAuth,
+  requireRoles,
+  revokeSessionTokenHash,
+  SESSION_COOKIE_NAME,
+} from '../middleware.ts';
 import type { AuthedRequest } from '../middleware.ts';
 
 export const authRouter = Router();
+
+const SESSION_COOKIE_MAX_AGE_SEC = 12 * 60 * 60;
+
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const forwarded = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return forwarded === 'https';
+}
+
+function setSessionCookie(req: Request, res: Response, token: string): void {
+  const encoded = encodeURIComponent(token);
+  const base = `${SESSION_COOKIE_NAME}=${encoded}; Path=/; Max-Age=${SESSION_COOKIE_MAX_AGE_SEC}; HttpOnly`;
+  const cookieStr = isSecureRequest(req)
+    ? `${base}; Secure; SameSite=None; Partitioned`
+    : `${base}; SameSite=Lax`;
+  res.setHeader('Set-Cookie', cookieStr);
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const base = `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly`;
+  const cookieStr = isSecureRequest(req)
+    ? `${base}; Secure; SameSite=None; Partitioned`
+    : `${base}; SameSite=Lax`;
+  res.setHeader('Set-Cookie', cookieStr);
+}
+
+async function pushUserWithRetry(universityId: string): Promise<boolean> {
+  const first = await pushUserToCloudByUniversityId(universityId);
+  if (first) return true;
+  return pushUserToCloudByUniversityId(universityId);
+}
 
 function asyncHandler<TReq extends Request = Request>(
   fn: (req: TReq, res: Response, next: NextFunction) => Promise<void>
@@ -252,7 +296,7 @@ authRouter.post('/setup-admin', (_req, res: Response) => {
 authRouter.post(
   '/check-ums',
   asyncHandler(async (req, res: Response) => {
-    await ensureCloudSynced(false);
+    await ensureCloudSynced(true);
 
   const parsed = checkUmsSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -601,7 +645,7 @@ authRouter.post(
        WHERE id = ?`
     ).run(passwordHash, nowIso, existingUser.id);
 
-    await pushUserToCloudByUniversityId(existingUser.university_id);
+    await pushUserWithRetry(existingUser.university_id);
 
     res.status(200).json({
       status: 'Verified',
@@ -641,7 +685,7 @@ authRouter.post(
         nowIso
       );
 
-      await pushUserToCloudByUniversityId(student.student_id);
+      await pushUserWithRetry(student.student_id);
 
       res.status(201).json({
         status: 'Verified',
@@ -683,7 +727,7 @@ authRouter.post(
       nowIso
     );
 
-    await pushUserToCloudByUniversityId(teacher.teacher_id);
+    await pushUserWithRetry(teacher.teacher_id);
 
     res.status(201).json({
       status: 'Verified',
@@ -704,12 +748,10 @@ authRouter.post('/register', (_req, res: Response) => {
   });
 });
 
-// Unified Verified Login for Student, Teacher, and Admin (syncs from Firestore for cross-device real-time logins)
+// Unified Verified Login for Student, Teacher, and Admin (syncs fresh from Firestore for cross-device real-time logins)
 authRouter.post(
   '/login',
   asyncHandler(async (req, res: Response) => {
-    await ensureCloudSynced(true);
-
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -720,8 +762,23 @@ authRouter.post(
 
     const { identifier, password, portal, role } = parsed.data;
     const cleanIdentifier = identifier.trim();
-    const userRow = (
-      portal === 'admin'
+
+    // Direct single-doc fetch + fresh collection sync so passwords set on another device work immediately
+    await Promise.all([
+      pullAccountFromCloudByKey(cleanIdentifier),
+      ensureCloudSynced(true),
+    ]);
+
+    type LoginUserRow = {
+      id: number;
+      role: 'student' | 'teacher' | 'admin';
+      university_id: string;
+      password_hash: string;
+      verification_status: 'Verified' | 'Pending' | 'Rejected';
+    };
+
+    const queryUserRow = (): LoginUserRow | undefined =>
+      (portal === 'admin'
         ? db
             .prepare(
               `SELECT id, role, university_id, password_hash, verification_status
@@ -737,18 +794,23 @@ authRouter.post(
                WHERE lower(university_id) = lower(?) OR lower(email) = lower(?)
                LIMIT 1`
             )
-            .get(cleanIdentifier, cleanIdentifier)
-    ) as
-      | {
-          id: number;
-          role: 'student' | 'teacher' | 'admin';
-          university_id: string;
-          password_hash: string;
-          verification_status: 'Verified' | 'Pending' | 'Rejected';
-        }
-      | undefined;
+            .get(cleanIdentifier, cleanIdentifier)) as LoginUserRow | undefined;
 
-    if (!userRow || !verifyPassword(password, userRow.password_hash)) {
+    let userRow = queryUserRow();
+    let passwordMatches = Boolean(userRow && verifyPassword(password, userRow.password_hash));
+
+    // If missing or password mismatch, retry once with a fresh direct Firestore server fetch
+    if (!passwordMatches) {
+      if (userRow?.university_id) {
+        await pullAccountFromCloudByKey(userRow.university_id);
+      }
+      await pullAccountFromCloudByKey(cleanIdentifier);
+      await ensureCloudSynced(true);
+      userRow = queryUserRow();
+      passwordMatches = Boolean(userRow && verifyPassword(password, userRow.password_hash));
+    }
+
+    if (!userRow || !passwordMatches) {
       res.status(401).json({
         status: 'Invalid ID',
         error:
@@ -786,42 +848,63 @@ authRouter.post(
       return;
     }
 
-  if (userRow.verification_status === 'Pending') {
-    res.status(403).json({
-      status: 'Pending',
-      error: 'Pending — Your account is awaiting UMS / Admin verification. Login is only allowed after verification.',
+    if (userRow.verification_status === 'Pending') {
+      res.status(403).json({
+        status: 'Pending',
+        error: 'Pending — Your account is awaiting UMS / Admin verification. Login is only allowed after verification.',
+      });
+      return;
+    }
+
+    if (userRow.verification_status === 'Rejected') {
+      res.status(403).json({
+        status: 'Invalid ID',
+        error: 'Invalid ID — Your account verification was rejected. Please contact the Library Administration.',
+      });
+      return;
+    }
+
+    const user = getSanitizedUserById(userRow.id);
+    if (!user) {
+      res.status(500).json({ error: 'Unable to load user account.' });
+      return;
+    }
+
+    const signed = signSessionToken(user.id, user.role, user.universityId);
+    await pushSessionToCloud({
+      tokenHash: signed.tokenHash,
+      role: user.role,
+      universityId: user.universityId,
+      expiresAt: signed.expiresAtIso,
     });
-    return;
-  }
 
-  if (userRow.verification_status === 'Rejected') {
-    res.status(403).json({
-      status: 'Invalid ID',
-      error: 'Invalid ID — Your account verification was rejected. Please contact the Library Administration.',
+    setSessionCookie(req, res, signed.token);
+
+    res.json({
+      status: 'Verified',
+      message: `Verified — Welcome back, ${user.fullName}.`,
+      token: signed.token,
+      user,
     });
-    return;
-  }
+  })
+);
 
-  const user = getSanitizedUserById(userRow.id);
-  if (!user) {
-    res.status(500).json({ error: 'Unable to load user account.' });
-    return;
-  }
-
-  const signed = signSessionToken(user.id, user.role, user.universityId);
-  await pushSessionToCloud({
-    tokenHash: signed.tokenHash,
-    role: user.role,
-    universityId: user.universityId,
-    expiresAt: signed.expiresAtIso,
-  });
-
-  res.json({
-    status: 'Verified',
-    message: `Verified — Welcome back, ${user.fullName}.`,
-    token: signed.token,
-    user,
-  });
+// Sign out — revokes server session and clears HttpOnly cookie
+authRouter.post(
+  '/logout',
+  asyncHandler(async (req, res: Response) => {
+    const { token, source } = extractAuthToken(req);
+    if (source === 'cookie' && !hasValidCookieCsrf(req)) {
+      res.status(403).json({ error: 'Cross-site request blocked.' });
+      return;
+    }
+    if (token) {
+      const tokenHash = hashOpaqueToken(token);
+      revokeSessionTokenHash(tokenHash);
+      await deleteSessionFromCloud(tokenHash);
+    }
+    clearSessionCookie(req, res);
+    res.json({ ok: true, message: 'Signed out successfully.' });
   })
 );
 
@@ -866,7 +949,7 @@ authRouter.post(
       row.id
     );
 
-    await pushUserToCloudByUniversityId(row.university_id);
+    await pushUserWithRetry(row.university_id);
 
     res.json({
       message: 'Admin password updated and synced across all devices.',
@@ -914,7 +997,7 @@ authRouter.post(
       row.id
     );
 
-    await pushUserToCloudByUniversityId(row.university_id);
+    await pushUserWithRetry(row.university_id);
 
     res.json({
       message: 'Password updated and synced across all devices.',
@@ -1012,7 +1095,7 @@ authRouter.post(
           nowIso
         );
 
-      await pushUserToCloudByUniversityId(universityId);
+      await pushUserWithRetry(universityId);
 
       const created = getSanitizedUserById(Number(result.lastInsertRowid));
       res.status(201).json({

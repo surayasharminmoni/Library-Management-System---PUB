@@ -23,8 +23,67 @@ export interface AuthenticatedUser {
   section: string | null;
 }
 
+export const SESSION_COOKIE_NAME = 'pub_lib_session';
+
 export interface AuthedRequest extends Request {
   user?: AuthenticatedUser;
+  authToken?: string;
+  authSource?: 'bearer' | 'cookie';
+}
+
+export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  if (!cookieHeader) return cookies;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(rawVal);
+    } catch {
+      cookies[key] = rawVal;
+    }
+  }
+  return cookies;
+}
+
+function isMutatingMethod(method: string): boolean {
+  const upper = method.toUpperCase();
+  return upper === 'POST' || upper === 'PUT' || upper === 'PATCH' || upper === 'DELETE';
+}
+
+const revokedTokenHashes = new Set<string>();
+
+export function revokeSessionTokenHash(tokenHash: string): void {
+  revokedTokenHashes.add(tokenHash);
+  if (revokedTokenHashes.size > 5000) {
+    const oldest = revokedTokenHashes.values().next().value;
+    if (oldest) revokedTokenHashes.delete(oldest);
+  }
+}
+
+export function hasValidCookieCsrf(req: Request): boolean {
+  // Custom request header cannot be set cross-origin without CORS preflight
+  const xRequestedWith = req.headers['x-requested-with'];
+  if (typeof xRequestedWith === 'string' && xRequestedWith.trim().length > 0) {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  const expectedHost = hostHeader.split(',')[0].trim().toLowerCase();
+  if (typeof origin === 'string' && expectedHost) {
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.host.toLowerCase() === expectedHost) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 const USER_SELECT_SQL = `SELECT
@@ -117,27 +176,52 @@ export function getSanitizedUserByUniversityId(
   return mapUserRow(row);
 }
 
+export function extractAuthToken(req: Request): { token: string | null; source: 'bearer' | 'cookie' | null } {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const bearer = header.slice('Bearer '.length).trim();
+    if (bearer) {
+      return { token: bearer, source: 'bearer' };
+    }
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
+  if (cookieToken) {
+    return { token: cookieToken, source: 'cookie' };
+  }
+  return { token: null, source: null };
+}
+
 export async function requireAuth(
   req: AuthedRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
+    const { token, source } = extractAuthToken(req);
+    if (!token || !source) {
       res.status(401).json({ error: 'Authentication required. Please sign in.' });
       return;
     }
 
-    const token = header.slice('Bearer '.length).trim();
+    if (source === 'cookie' && isMutatingMethod(req.method) && !hasValidCookieCsrf(req)) {
+      res.status(403).json({ error: 'Cross-site request blocked. Please reload and try again.' });
+      return;
+    }
+
+    const tokenHash = hashOpaqueToken(token);
+    if (revokedTokenHashes.has(tokenHash)) {
+      res.status(401).json({ error: 'Session has been signed out. Please sign in again.' });
+      return;
+    }
+
     const payload = verifySessionToken(token);
 
     let resolvedRole: 'student' | 'teacher' | 'admin' | null = payload?.role ?? null;
     let resolvedUniversityId: string | null = payload?.universityId ?? null;
 
-    // Cross-instance session fallback (validates SHA-256 token hash synced via Firestore across serverless instances)
+    // Cross-instance & restart-safe session verification via SHA-256 hash in SQLite + Firestore
     if (!resolvedUniversityId) {
-      const tokenHash = hashOpaqueToken(token);
       let sessionRow = db
         .prepare('SELECT role, university_id, expires_at FROM auth_sessions WHERE token_hash = ? LIMIT 1')
         .get(tokenHash) as
@@ -190,6 +274,8 @@ export async function requireAuth(
     }
 
     req.user = user;
+    req.authToken = token;
+    req.authSource = source;
     next();
   } catch (err) {
     next(err);

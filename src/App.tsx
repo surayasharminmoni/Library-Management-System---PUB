@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { LibraryProvider, useLibrary } from './context/LibraryContext';
 import { MemberHelpDeskProvider } from './context/MemberHelpDeskContext';
 import { PushNotificationProvider } from './context/PushNotificationContext';
@@ -78,6 +78,7 @@ const MEMBER_TITLES: Record<MemberNavPage, string> = {
 };
 
 function AppShell() {
+  const { isRestoringSession } = useAuth();
   const { session } = useLibrary();
   const [adminPage, setAdminPage] = useState<AdminNavPage>('dashboard');
   const [teacherPage, setTeacherPage] = useState<TeacherNavPage>('dashboard');
@@ -151,7 +152,21 @@ function AppShell() {
   return (
     <>
       <AnimatePresence mode="wait">
-        {!session ? (
+        {isRestoringSession && !session ? (
+          <motion.div
+            key="portal-session-restore"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="flex min-h-screen flex-col items-center justify-center bg-[#0A1931] px-4 text-white"
+          >
+            <div className="h-9 w-9 animate-spin rounded-full border-2 border-sky-300/25 border-t-sky-400" />
+            <p className="mt-3 text-xs font-medium tracking-wide text-blue-100/80">
+              Restoring session...
+            </p>
+          </motion.div>
+        ) : !session ? (
           <motion.div
             key={isAdminRoute ? 'portal-admin-auth' : 'portal-user-auth'}
             initial={{ opacity: 0 }}
