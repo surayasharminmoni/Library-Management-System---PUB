@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 
 export interface SessionTokenPayload {
@@ -15,21 +14,6 @@ function resolveSessionSecret(): string {
   const fromEnv = process.env.SESSION_SECRET?.trim();
   if (fromEnv && fromEnv.length >= 16) {
     return fromEnv;
-  }
-  if (!process.env.VERCEL) {
-    try {
-      const secretPath = path.resolve(process.cwd(), 'data', '.session_secret');
-      if (fs.existsSync(secretPath)) {
-        const stored = fs.readFileSync(secretPath, 'utf8').trim();
-        if (stored.length >= 32) return stored;
-      }
-      fs.mkdirSync(path.dirname(secretPath), { recursive: true });
-      const generated = crypto.randomBytes(32).toString('hex');
-      fs.writeFileSync(secretPath, generated, { mode: 0o600 });
-      return generated;
-    } catch {
-      // Fallback to ephemeral secret in memory
-    }
   }
   return crypto.randomBytes(32).toString('hex');
 }

@@ -138,6 +138,35 @@ function isPermissionDenied(error: unknown): boolean {
   return code.includes('permission-denied') || msg.includes('permission-denied') || msg.includes('missing or insufficient permissions');
 }
 
+function parseTimestampMs(raw: string | null | undefined): number {
+  if (!raw || typeof raw !== 'string') return 0;
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  // Normalize SQLite UTC format "YYYY-MM-DD HH:MM:SS" to ISO UTC
+  const normalized =
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)
+      ? `${trimmed.replace(' ', 'T')}Z`
+      : trimmed;
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function safeDocId(prefix: string, rawKey: string): string {
   const cleaned = rawKey
     .trim()
@@ -263,15 +292,32 @@ function resolveTaxonomyIds(codes: {
 function applyAccountToSqlite(rec: CloudAccountRecord): void {
   if (!rec || !rec.universityId || !rec.email || !rec.passwordHash || !rec.role) return;
 
-  const existing = db
-    .prepare(
-      `SELECT id, updated_at FROM users
-       WHERE lower(university_id) = lower(?) OR lower(email) = lower(?)
-       LIMIT 1`
-    )
-    .get(rec.universityId, rec.email) as { id: number; updated_at: string } | undefined;
-
   const incomingUpdatedAt = rec.updatedAt || '2026-01-01T00:00:00.000Z';
+  const incomingMs = parseTimestampMs(incomingUpdatedAt);
+  const normalizedEmail = rec.email.trim().toLowerCase();
+  const normalizedUid = rec.universityId.trim();
+
+  const byUid = db
+    .prepare('SELECT id, updated_at FROM users WHERE lower(university_id) = lower(?) LIMIT 1')
+    .get(normalizedUid) as { id: number; updated_at: string } | undefined;
+
+  const byEmail = db
+    .prepare('SELECT id, updated_at FROM users WHERE lower(email) = lower(?) LIMIT 1')
+    .get(normalizedEmail) as { id: number; updated_at: string } | undefined;
+
+  // Resolve conflicting duplicate row if email and university_id point to different local rows
+  const existing = byUid ?? byEmail;
+  if (byUid && byEmail && byUid.id !== byEmail.id) {
+    const emailRowMs = parseTimestampMs(byEmail.updated_at);
+    if (incomingMs >= emailRowMs) {
+      try {
+        db.prepare('DELETE FROM users WHERE id = ?').run(byEmail.id);
+      } catch {
+        // Ignore if referenced by foreign key
+      }
+    }
+  }
+
   const ids = resolveTaxonomyIds({
     facultyCode: rec.facultyCode,
     departmentCode: rec.departmentCode,
@@ -280,8 +326,8 @@ function applyAccountToSqlite(rec: CloudAccountRecord): void {
   });
 
   if (existing) {
-    const localUpdatedAt = existing.updated_at || '2026-01-01T00:00:00.000Z';
-    if (incomingUpdatedAt >= localUpdatedAt) {
+    const localMs = parseTimestampMs(existing.updated_at || '2026-01-01T00:00:00.000Z');
+    if (incomingMs >= localMs) {
       try {
         db.prepare(
           `UPDATE users
@@ -304,9 +350,9 @@ function applyAccountToSqlite(rec: CloudAccountRecord): void {
            WHERE id = ?`
         ).run(
           rec.role,
-          rec.universityId,
+          normalizedUid,
           rec.fullName,
-          rec.email.toLowerCase(),
+          normalizedEmail,
           rec.phone || '',
           rec.passwordHash,
           rec.verificationStatus,
@@ -337,9 +383,9 @@ function applyAccountToSqlite(rec: CloudAccountRecord): void {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       rec.role,
-      rec.universityId,
+      normalizedUid,
       rec.fullName,
-      rec.email.toLowerCase(),
+      normalizedEmail,
       rec.phone || '',
       rec.passwordHash,
       rec.verificationStatus,
@@ -367,10 +413,11 @@ function applyOtpToSqlite(rec: CloudOtpRecord): void {
     .get(rec.cloudId) as { id: number; updated_at: string } | undefined;
 
   const incomingUpdatedAt = rec.updatedAt || '2026-01-01T00:00:00.000Z';
+  const incomingMs = parseTimestampMs(incomingUpdatedAt);
 
   if (existing) {
-    const localUpdatedAt = existing.updated_at || '2026-01-01T00:00:00.000Z';
-    if (incomingUpdatedAt >= localUpdatedAt) {
+    const localMs = parseTimestampMs(existing.updated_at || '2026-01-01T00:00:00.000Z');
+    if (incomingMs >= localMs) {
       db.prepare(
         `UPDATE one_time_passwords
          SET attempts = ?,
@@ -538,48 +585,68 @@ async function writeCloudRecord(
   kind: SyncKind,
   key: string,
   payload: Record<string, unknown>
-): Promise<void> {
+): Promise<boolean> {
   const mode = await initCloudChannel();
-  if (mode === 'offline') return;
+  if (mode === 'offline') return false;
   const { fs } = getFirestoreClient();
 
+  const sanitizedPayload = stripUndefinedDeep(payload);
   const updatedAt =
-    typeof payload.updatedAt === 'string' && payload.updatedAt
-      ? payload.updatedAt
+    typeof sanitizedPayload.updatedAt === 'string' && sanitizedPayload.updatedAt
+      ? sanitizedPayload.updatedAt
       : new Date().toISOString();
 
-  if (mode === 'dedicated') {
-    const colMap: Record<SyncKind, string> = {
-      account: DEDICATED_COLLECTIONS.accounts,
-      otp: DEDICATED_COLLECTIONS.otps,
-      session: DEDICATED_COLLECTIONS.sessions,
-      student: DEDICATED_COLLECTIONS.students,
-      teacher: DEDICATED_COLLECTIONS.teachers,
-    };
-    const docId = safeDocId(kind.slice(0, 3), key);
-    await setDoc(doc(fs, colMap[kind], docId), {
+  const executeWrite = async () => {
+    if (mode === 'dedicated') {
+      const colMap: Record<SyncKind, string> = {
+        account: DEDICATED_COLLECTIONS.accounts,
+        otp: DEDICATED_COLLECTIONS.otps,
+        session: DEDICATED_COLLECTIONS.sessions,
+        student: DEDICATED_COLLECTIONS.students,
+        teacher: DEDICATED_COLLECTIONS.teachers,
+      };
+      const docId = safeDocId(kind.slice(0, 3), key);
+      await setDoc(doc(fs, colMap[kind], docId), {
+        id: docId,
+        ...sanitizedPayload,
+        updatedAt,
+      });
+      return;
+    }
+
+    // Notifications channel (works immediately with existing Firestore rules)
+    const docId = safeDocId(`sync-${kind.slice(0, 3)}`, key);
+    await setDoc(doc(fs, 'notifications', docId), {
       id: docId,
-      ...payload,
+      type: 'announcement',
+      title: `System Sync (${kind})`,
+      message: 'system-sync-record',
+      timestamp: updatedAt,
+      read: true,
+      targetRole: 'admin',
+      isSystemSync: true,
+      syncKind: kind,
+      syncPayload: sanitizedPayload,
       updatedAt,
     });
-    return;
-  }
+  };
 
-  // Notifications channel (works immediately with existing Firestore rules)
-  const docId = safeDocId(`sync-${kind.slice(0, 3)}`, key);
-  await setDoc(doc(fs, 'notifications', docId), {
-    id: docId,
-    type: 'announcement',
-    title: `System Sync (${kind})`,
-    message: 'system-sync-record',
-    timestamp: updatedAt,
-    read: true,
-    targetRole: 'admin',
-    isSystemSync: true,
-    syncKind: kind,
-    syncPayload: payload,
-    updatedAt,
-  });
+  try {
+    await executeWrite();
+    return true;
+  } catch (firstErr) {
+    // Retry once on transient network/auth glitches
+    try {
+      const { auth } = getFirestoreClient();
+      if (!auth.currentUser) {
+        await signInAnonymously(auth);
+      }
+      await executeWrite();
+      return true;
+    } catch {
+      throw firstErr;
+    }
+  }
 }
 
 function readLocalAccountRecord(universityId: string): CloudAccountRecord | null {

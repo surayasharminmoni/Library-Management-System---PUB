@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import {
   LayoutDashboard,
+  BookMarked,
   BookOpen,
   FolderTree,
   Newspaper,
@@ -75,7 +76,7 @@ const MEMBER_NAV: { id: MemberNavPage; label: string; icon: React.ComponentType<
   { id: 'digital-library', label: 'Digital Library', icon: FolderArchive },
   { id: 'academic-search', label: 'Academic Search', icon: Search },
   { id: 'catalog', label: 'Library Catalog', icon: BookOpen },
-  { id: 'borrowed', label: 'Borrowed Books', icon: BookOpen },
+  { id: 'borrowed', label: 'Borrowed Books', icon: BookMarked },
   { id: 'history', label: 'Borrowing History', icon: History },
   { id: 'dues-payments', label: 'Dues & Payments', icon: CreditCard },
   { id: 'notifications', label: 'Notifications', icon: Bell },

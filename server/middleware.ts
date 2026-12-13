@@ -122,74 +122,78 @@ export async function requireAuth(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Authentication required. Please sign in.' });
-    return;
-  }
+  try {
+    const header = req.headers.authorization;
+    if (!header || !header.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return;
+    }
 
-  const token = header.slice('Bearer '.length).trim();
-  const payload = verifySessionToken(token);
+    const token = header.slice('Bearer '.length).trim();
+    const payload = verifySessionToken(token);
 
-  let resolvedRole: 'student' | 'teacher' | 'admin' | null = payload?.role ?? null;
-  let resolvedUniversityId: string | null = payload?.universityId ?? null;
+    let resolvedRole: 'student' | 'teacher' | 'admin' | null = payload?.role ?? null;
+    let resolvedUniversityId: string | null = payload?.universityId ?? null;
 
-  // Cross-instance session fallback (validates SHA-256 token hash synced via Firestore across Vercel serverless instances)
-  if (!resolvedUniversityId) {
-    const tokenHash = hashOpaqueToken(token);
-    let sessionRow = db
-      .prepare('SELECT role, university_id, expires_at FROM auth_sessions WHERE token_hash = ? LIMIT 1')
-      .get(tokenHash) as
-      | { role: 'student' | 'teacher' | 'admin'; university_id: string; expires_at: string }
-      | undefined;
-
-    if (!sessionRow) {
-      await ensureCloudSynced(true);
-      sessionRow = db
+    // Cross-instance session fallback (validates SHA-256 token hash synced via Firestore across serverless instances)
+    if (!resolvedUniversityId) {
+      const tokenHash = hashOpaqueToken(token);
+      let sessionRow = db
         .prepare('SELECT role, university_id, expires_at FROM auth_sessions WHERE token_hash = ? LIMIT 1')
         .get(tokenHash) as
         | { role: 'student' | 'teacher' | 'admin'; university_id: string; expires_at: string }
         | undefined;
+
+      if (!sessionRow) {
+        await ensureCloudSynced(true);
+        sessionRow = db
+          .prepare('SELECT role, university_id, expires_at FROM auth_sessions WHERE token_hash = ? LIMIT 1')
+          .get(tokenHash) as
+          | { role: 'student' | 'teacher' | 'admin'; university_id: string; expires_at: string }
+          | undefined;
+      }
+
+      if (sessionRow && sessionRow.expires_at > new Date().toISOString()) {
+        resolvedRole = sessionRow.role;
+        resolvedUniversityId = sessionRow.university_id;
+      }
     }
 
-    if (sessionRow && sessionRow.expires_at > new Date().toISOString()) {
-      resolvedRole = sessionRow.role;
-      resolvedUniversityId = sessionRow.university_id;
+    if (!resolvedUniversityId || !resolvedRole) {
+      res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+      return;
     }
-  }
 
-  if (!resolvedUniversityId || !resolvedRole) {
-    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-    return;
-  }
+    let user = getSanitizedUserByUniversityId(resolvedUniversityId, resolvedRole);
+    if (!user) {
+      await ensureCloudSynced(true);
+      user = getSanitizedUserByUniversityId(resolvedUniversityId, resolvedRole);
+    }
+    if (!user && payload) {
+      user = getSanitizedUserById(payload.sub);
+    }
 
-  let user = getSanitizedUserByUniversityId(resolvedUniversityId, resolvedRole);
-  if (!user) {
-    await ensureCloudSynced(true);
-    user = getSanitizedUserByUniversityId(resolvedUniversityId, resolvedRole);
-  }
-  if (!user && payload) {
-    user = getSanitizedUserById(payload.sub);
-  }
+    if (!user) {
+      res.status(401).json({ error: 'User account not found.' });
+      return;
+    }
 
-  if (!user) {
-    res.status(401).json({ error: 'User account not found.' });
-    return;
-  }
+    if (user.verificationStatus !== 'Verified') {
+      res.status(403).json({
+        status: user.verificationStatus,
+        error:
+          user.verificationStatus === 'Pending'
+            ? 'Pending — Account verification is required before accessing this resource.'
+            : 'Invalid ID — Account verification was declined.',
+      });
+      return;
+    }
 
-  if (user.verificationStatus !== 'Verified') {
-    res.status(403).json({
-      status: user.verificationStatus,
-      error:
-        user.verificationStatus === 'Pending'
-          ? 'Pending — Account verification is required before accessing this resource.'
-          : 'Invalid ID — Account verification was declined.',
-    });
-    return;
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
   }
-
-  req.user = user;
-  next();
 }
 
 export function requireRoles(...allowedRoles: Array<'student' | 'teacher' | 'admin'>) {

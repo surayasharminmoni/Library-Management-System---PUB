@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import type { Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.ts';
 import {
@@ -19,6 +19,14 @@ import { requireAuth, requireRoles } from '../middleware.ts';
 import type { AuthedRequest } from '../middleware.ts';
 
 export const umsRouter = Router();
+
+function asyncHandler<TReq extends Request = Request>(
+  fn: (req: TReq, res: Response, next: NextFunction) => Promise<void>
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    void fn(req as TReq, res, next).catch(next);
+  };
+}
 
 function toSqliteUtc(date: Date): string {
   return date.toISOString().replace('T', ' ').slice(0, 19);
@@ -68,8 +76,11 @@ const issueOtpSchema = z.object({
 });
 
 // Relational academic hierarchy for cascading dropdowns (Verified users)
-umsRouter.get('/taxonomy', requireAuth, async (_req: AuthedRequest, res: Response) => {
-  await ensureCloudSynced(false);
+umsRouter.get(
+  '/taxonomy',
+  requireAuth,
+  asyncHandler<AuthedRequest>(async (_req, res: Response) => {
+    await ensureCloudSynced(false);
 
   const faculties = db
     .prepare('SELECT id, code, name, dean_name FROM faculties ORDER BY name ASC')
@@ -101,14 +112,15 @@ umsRouter.get('/taxonomy', requireAuth, async (_req: AuthedRequest, res: Respons
     sections,
     statuses: ['Active', 'Inactive', 'Graduated', 'Suspended'],
   });
-});
+  })
+);
 
 // Batch-Wise Student Report (UMS Demo Screen) — Teacher & Admin access
 umsRouter.get(
   '/students/report',
   requireAuth,
   requireRoles('teacher', 'admin'),
-  async (req: AuthedRequest, res: Response) => {
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
     await ensureCloudSynced(false);
 
     const facultyId = parsePositiveInt(req.query.facultyId);
@@ -192,7 +204,7 @@ umsRouter.get(
       .all(...params);
 
     res.json({ students: rows, total: rows.length });
-  }
+  })
 );
 
 // Admin UMS Directory & Registered User Verification Overview
@@ -200,7 +212,7 @@ umsRouter.get(
   '/directory',
   requireAuth,
   requireRoles('admin'),
-  async (_req: AuthedRequest, res: Response) => {
+  asyncHandler<AuthedRequest>(async (_req, res: Response) => {
     await ensureCloudSynced(true);
 
     const users = db
@@ -318,7 +330,7 @@ umsRouter.get(
       .all();
 
     res.json({ users, teachers, students });
-  }
+  })
 );
 
 // Admin approve / set pending / reject registered account
@@ -326,7 +338,7 @@ umsRouter.patch(
   '/users/:id/verification',
   requireAuth,
   requireRoles('admin'),
-  async (req: AuthedRequest, res: Response) => {
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
     await ensureCloudSynced(false);
 
     const id = Number(req.params.id);
@@ -366,7 +378,7 @@ umsRouter.patch(
     await pushUserToCloudByUniversityId(target.university_id);
 
     res.json({ message: `Account verification status updated to "${verificationStatus}".` });
-  }
+  })
 );
 
 // Admin add new UMS Student record
@@ -374,7 +386,7 @@ umsRouter.post(
   '/students',
   requireAuth,
   requireRoles('admin'),
-  async (req: AuthedRequest, res: Response) => {
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
     await ensureCloudSynced(false);
 
     const parsed = createStudentSchema.safeParse(req.body);
@@ -417,7 +429,7 @@ umsRouter.post(
       console.error('[ums/students/create]', err);
       res.status(409).json({ error: 'Student ID or email already exists in UMS.' });
     }
-  }
+  })
 );
 
 // Admin add new UMS Teacher record
@@ -425,7 +437,7 @@ umsRouter.post(
   '/teachers',
   requireAuth,
   requireRoles('admin'),
-  async (req: AuthedRequest, res: Response) => {
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
     await ensureCloudSynced(false);
 
     const parsed = createTeacherSchema.safeParse(req.body);
@@ -465,7 +477,7 @@ umsRouter.post(
       console.error('[ums/teachers/create]', err);
       res.status(409).json({ error: 'Teacher ID or email already exists in UMS.' });
     }
-  }
+  })
 );
 
 // Admin issue a One-Time Password (OTP) for a UMS Student or Teacher
@@ -473,7 +485,7 @@ umsRouter.post(
   '/otp/issue',
   requireAuth,
   requireRoles('admin'),
-  async (req: AuthedRequest, res: Response) => {
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
     await ensureCloudSynced(true);
 
     const parsed = issueOtpSchema.safeParse(req.body);
@@ -580,5 +592,5 @@ umsRouter.post(
       expiresInHours,
       message: `One-Time Password issued and synced for ${fullName} (${canonicalId}).`,
     });
-  }
+  })
 );

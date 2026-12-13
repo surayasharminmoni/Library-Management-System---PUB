@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Bookmark,
@@ -9,11 +9,15 @@ import {
   CheckCircle2,
   CreditCard,
   Eye,
+  EyeOff,
   FileDown,
   FileText,
+  FolderArchive,
+  Globe,
   GraduationCap,
   History,
   Info,
+  KeyRound,
   Mail,
   Newspaper,
   Phone,
@@ -24,7 +28,9 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
+import { evaluatePasswordStrength } from '../utils/passwordStrength';
 import { Book, BookReservation, Loan, MemberNavPage } from '../types/library';
 import {
   addDaysISO,
@@ -57,6 +63,7 @@ export function MemberPortalPage({
   activePage,
   onNavigate,
 }: MemberPortalPageProps) {
+  const { user, apiFetch } = useAuth();
   const {
     db,
     session,
@@ -84,8 +91,42 @@ export function MemberPortalPage({
   const [renewingLoan, setRenewingLoan] = useState<Loan | null>(null);
   const [removingSavedBook, setRemovingSavedBook] = useState<Book | null>(null);
 
+  // Self-service password change state (Student Profile)
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   const member = db.members.find((m) => m.id === session?.memberId);
   const memberId = session?.memberId || '';
+
+  const studentFullName =
+    user?.fullName || member?.fullName || session?.name || 'Student Member';
+  const studentCode =
+    user?.universityId || member?.memberCode || session?.universityId || '—';
+  const studentFaculty = user?.facultyName || '';
+  const studentDepartment =
+    user?.departmentName || member?.department || 'General Department';
+  const studentProgram = user?.programName || '';
+  const studentBatch = user?.batchName || member?.currentSession || '';
+  const studentSection = user?.section
+    ? `Section ${user.section}`
+    : member?.semester || '';
+  const studentEmail = user?.email || member?.email || session?.email || '—';
+  const studentPhone = user?.phone || member?.phone || '';
+  const studentRegDate = member?.registrationDate || today;
+
+  const passwordStrength = useMemo(
+    () => evaluatePasswordStrength(newPassword),
+    [newPassword]
+  );
+
   const savedBookIds = db.wishlist?.[memberId] ?? [];
   const myReservations = useMemo(
     () => (db.reservations ?? []).filter((r) => r.memberId === memberId),
@@ -120,12 +161,54 @@ export function MemberPortalPage({
     0,
     db.settings.maxBooksPerMember - activeBorrowed.length
   );
-  const memberInitials = (member?.fullName || session?.name || 'LM')
+  const memberInitials = studentFullName
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() || '')
     .join('');
+
+  const handlePasswordChangeSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setPasswordFeedback(null);
+
+    if (!currentPassword) {
+      setPasswordFeedback({ type: 'error', text: 'Enter your current password.' });
+      return;
+    }
+    if (!passwordStrength.isStrong) {
+      setPasswordFeedback({ type: 'error', text: passwordStrength.errorMessage });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordFeedback({ type: 'error', text: 'New password and confirmation do not match.' });
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      const res = await apiFetch<{ message: string }>('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword: confirmNewPassword,
+        }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPasswordFeedback({ type: 'success', text: res.message });
+      showToast('success', 'Account password updated across all devices.');
+    } catch (err) {
+      setPasswordFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to update password.',
+      });
+    } finally {
+      setChangingPassword(false);
+    }
+  };
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -197,7 +280,7 @@ export function MemberPortalPage({
       0
     );
     const totalDues = liveOverdueDues + finalizedUnpaidDues;
-    const code = member?.memberCode ?? 'MEMBER';
+    const code = studentCode !== '—' ? studentCode : 'MEMBER';
     return {
       filenameBase: `pub-library-card-${code.toLowerCase()}`,
       libraryName: db.settings.libraryName,
@@ -206,13 +289,13 @@ export function MemberPortalPage({
       contactPhone: db.settings.contactPhone,
       contactEmail: db.settings.contactEmail,
       memberCode: code,
-      fullName: member?.fullName ?? session?.name ?? 'Library Member',
-      department: member?.department ?? 'General Department',
-      semester: member?.semester,
-      currentSession: member?.currentSession,
-      email: member?.email ?? '—',
-      phone: member?.phone ?? '—',
-      registrationDate: formatDate(member?.registrationDate),
+      fullName: studentFullName,
+      department: studentDepartment,
+      semester: studentSection || undefined,
+      currentSession: studentBatch || undefined,
+      email: studentEmail,
+      phone: studentPhone || '—',
+      registrationDate: formatDate(studentRegDate),
       status: member?.status ?? 'Active',
       activeBorrowed: activeBorrowed.length,
       maxBooks: db.settings.maxBooksPerMember,
@@ -276,11 +359,18 @@ export function MemberPortalPage({
               </div>
               <div className="min-w-0">
                 <h2 className="truncate text-base font-semibold text-[#1E293B]">
-                  Welcome, {member?.fullName ?? session?.name}
+                  Welcome, {studentFullName}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#1E293B]/65">
-                  {member?.memberCode} · {member?.department} ·{' '}
-                  {activeReservations.length} active hold(s) · {savedBookIds.length} saved
+                  {[
+                    studentCode !== '—' ? studentCode : null,
+                    studentDepartment,
+                    studentBatch || null,
+                    `${activeReservations.length} active hold(s)`,
+                    `${savedBookIds.length} saved`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               </div>
             </div>
@@ -389,6 +479,57 @@ export function MemberPortalPage({
               <p className={`mt-2.5 text-2xl font-bold tabular-nums ${totalOutstanding > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                 {formatCurrency(totalOutstanding, db.settings.currencySymbol)}
               </p>
+            </button>
+          </div>
+
+          {/* Academic Digital Resources Quick Access */}
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('e-library')}
+              className="flex items-center gap-3.5 rounded-[12px] border border-slate-200 bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#1D4ED8]/40 hover:shadow-xs"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-blue-50 text-[#1D4ED8]">
+                <Globe className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900">e-Library</p>
+                <p className="truncate text-xs text-slate-500">
+                  e-Books, lecture notes &amp; course materials
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('digital-library')}
+              className="flex items-center gap-3.5 rounded-[12px] border border-slate-200 bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-xs"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-indigo-50 text-[#4F46E5]">
+                <FolderArchive className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900">Digital Library</p>
+                <p className="truncate text-xs text-slate-500">
+                  University theses, projects &amp; research papers
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('academic-search')}
+              className="flex items-center gap-3.5 rounded-[12px] border border-slate-200 bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-xs"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-emerald-50 text-emerald-700">
+                <Search className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900">Academic Search</p>
+                <p className="truncate text-xs text-slate-500">
+                  Filter by faculty, department, program &amp; batch
+                </p>
+              </div>
             </button>
           </div>
 
@@ -821,7 +962,7 @@ export function MemberPortalPage({
             <EmptyState
               icon={BookOpen}
               title="No active borrowed books"
-              description="Visit the library circulation desk to borrow available books."
+              description="Browse the Library Catalog to borrow available books or place reservation holds."
               actionLabel="Browse Catalog"
               onAction={() => onNavigate('catalog')}
             />
@@ -1221,20 +1362,18 @@ export function MemberPortalPage({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-emerald-700">
-                    Registered Library Member · {member?.department ?? 'General Reader'}
+                    Verified UMS Student · {studentDepartment}
                   </p>
                   <h2 className="mt-1 text-xl font-bold tracking-tight text-[#1E293B]">
-                    {member?.fullName ?? session?.name}
+                    {studentFullName}
                   </h2>
                   <p className="mt-1 text-xs text-[#1E293B]/65">
-                    {member?.email ?? session?.email} · {member?.phone ?? 'No phone on file'}
+                    {studentEmail}
+                    {studentPhone ? ` · ${studentPhone}` : ''}
                   </p>
-                  {(member?.semester || member?.currentSession) && (
+                  {(studentProgram || studentBatch || studentSection) && (
                     <p className="mt-1 text-xs font-medium text-teal-800">
-                      {[
-                        member?.semester ? `Semester: ${member.semester}` : null,
-                        member?.currentSession ? `Current Session: ${member.currentSession}` : null,
-                      ]
+                      {[studentProgram, studentBatch, studentSection]
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
@@ -1313,19 +1452,16 @@ export function MemberPortalPage({
               </div>
 
               <div className="my-5">
-                <p className="text-[11px] text-teal-100/75">Official Member ID</p>
+                <p className="text-[11px] text-teal-100/75">Official Student / Member ID</p>
                 <p className="mt-0.5 font-mono text-xl font-bold tracking-wider text-white break-all sm:text-2xl">
-                  {member?.memberCode ?? 'MEMBER'}
+                  {studentCode}
                 </p>
                 <p className="mt-1 text-xs font-medium text-emerald-50">
-                  {member?.fullName ?? session?.name} · {member?.department ?? 'Member'}
+                  {studentFullName} · {studentDepartment}
                 </p>
-                {(member?.semester || member?.currentSession) && (
+                {(studentProgram || studentBatch || studentSection) && (
                   <p className="mt-0.5 text-[11px] text-teal-100/85">
-                    {[
-                      member?.semester ? `Semester: ${member.semester}` : null,
-                      member?.currentSession ? `Session: ${member.currentSession}` : null,
-                    ]
+                    {[studentProgram, studentBatch, studentSection]
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
@@ -1337,7 +1473,7 @@ export function MemberPortalPage({
                   <div>
                     <p className="text-[11px] text-teal-100/75">Member Since</p>
                     <p className="font-semibold tabular-nums text-white">
-                      {formatDate(member?.registrationDate)}
+                      {formatDate(studentRegDate)}
                     </p>
                   </div>
                   <div>
@@ -1446,16 +1582,16 @@ export function MemberPortalPage({
                   <div>
                     <dt className="text-[#1E293B]/55">Full Name</dt>
                     <dd className="mt-0.5 font-medium text-[#1E293B]">
-                      {member?.fullName ?? session?.name}
+                      {studentFullName}
                     </dd>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                   <div>
-                    <dt className="text-[#1E293B]/55">Member ID</dt>
+                    <dt className="text-[#1E293B]/55">Student / Member ID</dt>
                     <dd className="mt-0.5 font-mono font-medium text-[#1E293B]">
-                      {member?.memberCode ?? '—'}
+                      {studentCode}
                     </dd>
                   </div>
                 </div>
@@ -1464,7 +1600,7 @@ export function MemberPortalPage({
                   <div className="min-w-0">
                     <dt className="text-[#1E293B]/55">Email Address</dt>
                     <dd className="mt-0.5 break-all font-medium text-[#1E293B]">
-                      {member?.email ?? session?.email}
+                      {studentEmail}
                     </dd>
                   </div>
                 </div>
@@ -1472,38 +1608,50 @@ export function MemberPortalPage({
                   <Phone className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                   <div>
                     <dt className="text-[#1E293B]/55">Phone Number</dt>
-                    <dd className="mt-0.5 font-medium text-[#1E293B]">
-                      {member?.phone ?? '—'}
+                    <dd className="mt-0.5 font-medium tabular-nums text-[#1E293B]">
+                      {studentPhone || '—'}
                     </dd>
                   </div>
                 </div>
+                {studentFaculty && (
+                  <div className="flex items-start gap-2.5">
+                    <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <div>
+                      <dt className="text-[#1E293B]/55">Faculty</dt>
+                      <dd className="mt-0.5 font-medium text-[#1E293B]">
+                        {studentFaculty}
+                      </dd>
+                    </div>
+                  </div>
+                )}
                 <div className="flex items-start gap-2.5">
                   <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                   <div>
                     <dt className="text-[#1E293B]/55">Department</dt>
                     <dd className="mt-0.5 font-medium text-[#1E293B]">
-                      {member?.department ?? '—'}
+                      {studentDepartment}
                     </dd>
                   </div>
                 </div>
-                {member?.semester && (
+                {studentProgram && (
                   <div className="flex items-start gap-2.5">
-                    <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                     <div>
-                      <dt className="text-[#1E293B]/55">Semester</dt>
+                      <dt className="text-[#1E293B]/55">Program</dt>
                       <dd className="mt-0.5 font-medium text-[#1E293B]">
-                        {member.semester}
+                        {studentProgram}
                       </dd>
                     </div>
                   </div>
                 )}
-                {member?.currentSession && (
+                {studentBatch && (
                   <div className="flex items-start gap-2.5">
                     <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                     <div>
-                      <dt className="text-[#1E293B]/55">Current Session</dt>
+                      <dt className="text-[#1E293B]/55">Batch / Session</dt>
                       <dd className="mt-0.5 font-medium text-[#1E293B]">
-                        {member.currentSession}
+                        {studentBatch}
+                        {studentSection ? ` · ${studentSection}` : ''}
                       </dd>
                     </div>
                   </div>
@@ -1513,7 +1661,7 @@ export function MemberPortalPage({
                   <div>
                     <dt className="text-[#1E293B]/55">Registration Date</dt>
                     <dd className="mt-0.5 font-medium tabular-nums text-[#1E293B]">
-                      {formatDate(member?.registrationDate)}
+                      {formatDate(studentRegDate)}
                     </dd>
                   </div>
                 </div>
@@ -1557,9 +1705,154 @@ export function MemberPortalPage({
                 </dl>
               </div>
               <p className="mt-4 text-justify text-xs leading-relaxed text-[#1E293B]/65">
-                Member IDs, login passwords, and personal registration details are issued and maintained by the {db.settings.libraryName} administration desk ({db.settings.contactPhone}). Contact the librarian if you need a password reset or profile update.
+                Your Student ID and academic details are verified directly against UMS. You can update your password below anytime, or request a single-use Admin OTP from the {db.settings.libraryName} desk ({db.settings.contactPhone}) if you ever lose access.
               </p>
             </div>
+          </div>
+
+          {/* Account Security — Self-Service Password Update */}
+          <div className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-indigo-50 text-[#4F46E5]">
+                <KeyRound className="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <h3 className="text-sm font-semibold text-[#1E293B]">
+                  Account Password
+                </h3>
+                <p className="mt-0.5 text-xs text-[#1E293B]/60">
+                  Update your login password. Changes sync immediately across all devices.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => void handlePasswordChangeSubmit(e)}
+              className="mt-4 space-y-4"
+            >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#1E293B]">
+                    Current Password
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showCurrentPassword ? 'text' : 'password'}
+                      required
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      autoComplete="current-password"
+                      placeholder="Enter current password"
+                      className="w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] py-2 pl-3 pr-9 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPassword((v) => !v)}
+                      aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#1E293B]/45 hover:text-[#1E293B]"
+                    >
+                      {showCurrentPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#1E293B]">
+                    New Password
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      autoComplete="new-password"
+                      placeholder="Strong password (8+ chars)"
+                      className="w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] py-2 pl-3 pr-9 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                      aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#1E293B]/45 hover:text-[#1E293B]"
+                    >
+                      {showNewPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#1E293B]">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="Re-enter new password"
+                    className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              {newPassword.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                  <span className={passwordStrength.minLength ? 'font-medium text-emerald-700' : 'text-slate-500'}>
+                    {passwordStrength.minLength ? '✓' : '•'} 8+ chars
+                  </span>
+                  <span className={passwordStrength.hasUppercase ? 'font-medium text-emerald-700' : 'text-slate-500'}>
+                    {passwordStrength.hasUppercase ? '✓' : '•'} Uppercase
+                  </span>
+                  <span className={passwordStrength.hasLowercase ? 'font-medium text-emerald-700' : 'text-slate-500'}>
+                    {passwordStrength.hasLowercase ? '✓' : '•'} Lowercase
+                  </span>
+                  <span className={passwordStrength.hasNumber ? 'font-medium text-emerald-700' : 'text-slate-500'}>
+                    {passwordStrength.hasNumber ? '✓' : '•'} Number
+                  </span>
+                  <span className={passwordStrength.hasSpecial ? 'font-medium text-emerald-700' : 'text-slate-500'}>
+                    {passwordStrength.hasSpecial ? '✓' : '•'} Special char
+                  </span>
+                </div>
+              )}
+
+              {passwordFeedback && (
+                <p
+                  className={`rounded-[10px] border px-3 py-2 text-xs font-medium ${
+                    passwordFeedback.type === 'success'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  {passwordFeedback.text}
+                </p>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={
+                    changingPassword ||
+                    !currentPassword ||
+                    !passwordStrength.isStrong ||
+                    newPassword !== confirmNewPassword
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4F46E5]/90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>{changingPassword ? 'Updating...' : 'Update Password'}</span>
+                </button>
+              </div>
+            </form>
           </div>
 
           {/* Active Borrowed Books & Recent Payments */}

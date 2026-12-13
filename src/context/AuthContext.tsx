@@ -179,15 +179,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshTaxonomy, token, user]);
 
+  const safeJson = async <T,>(res: Response): Promise<T | null> => {
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    try {
+      return (await res.json()) as T;
+    } catch {
+      return null;
+    }
+  };
+
   const checkUmsId = useCallback(
     async (role: 'student' | 'teacher', universityId: string): Promise<UmsCheckResult> => {
-      const res = await fetch('/api/auth/check-ums', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role, universityId }),
-      });
-      const data = (await res.json()) as UmsCheckResult;
-      return data;
+      try {
+        const res = await fetch('/api/auth/check-ums', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role, universityId }),
+        });
+        const data = await safeJson<UmsCheckResult>(res);
+        if (!data) {
+          return {
+            status: 'Invalid ID',
+            message: 'Unable to reach verification server. Please try again.',
+          };
+        }
+        return data;
+      } catch {
+        return {
+          status: 'Invalid ID',
+          message: 'Network error while verifying ID. Please try again.',
+        };
+      }
     },
     []
   );
@@ -198,32 +221,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       universityId: string;
       otp: string;
     }): Promise<OtpVerifyResult> => {
-      const res = await fetch('/api/auth/verify-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = (await res.json()) as {
-        status?: 'Verified' | 'Pending' | 'Invalid ID';
-        message?: string;
-        error?: string;
-        setupToken?: string;
-        profile?: UmsCheckResult['profile'];
-      };
-      if (!res.ok || !data.setupToken) {
+      try {
+        const res = await fetch('/api/auth/verify-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const data = await safeJson<{
+          status?: 'Verified' | 'Pending' | 'Invalid ID';
+          message?: string;
+          error?: string;
+          setupToken?: string;
+          profile?: UmsCheckResult['profile'];
+        }>(res);
+        if (!res.ok || !data?.setupToken) {
+          return {
+            ok: false,
+            status: data?.status || 'Invalid ID',
+            message: data?.error || data?.message || 'Invalid or expired One-Time Password.',
+          };
+        }
+        return {
+          ok: true,
+          status: data.status || 'Verified',
+          message: data.message || 'One-Time Password verified.',
+          setupToken: data.setupToken,
+          profile: data.profile,
+        };
+      } catch {
         return {
           ok: false,
-          status: data.status || 'Invalid ID',
-          message: data.error || data.message || 'Invalid or expired One-Time Password.',
+          status: 'Invalid ID',
+          message: 'Unable to reach verification server. Check your connection and try again.',
         };
       }
-      return {
-        ok: true,
-        status: data.status || 'Verified',
-        message: data.message || 'One-Time Password verified.',
-        setupToken: data.setupToken,
-        profile: data.profile,
-      };
     },
     []
   );
@@ -234,29 +265,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string;
       confirmPassword: string;
     }): Promise<AuthActionResult> => {
-      const res = await fetch('/api/auth/complete-otp-setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = (await res.json()) as {
-        status?: 'Verified' | 'Pending' | 'Invalid ID';
-        message?: string;
-        error?: string;
-      };
-      if (!res.ok) {
+      try {
+        const res = await fetch('/api/auth/complete-otp-setup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const data = await safeJson<{
+          status?: 'Verified' | 'Pending' | 'Invalid ID';
+          message?: string;
+          error?: string;
+        }>(res);
+        if (!res.ok) {
+          return {
+            ok: false,
+            status: data?.status || 'Invalid ID',
+            message: data?.error || data?.message || 'Unable to set new password.',
+          };
+        }
+        void refreshBootstrapStatus();
+        return {
+          ok: true,
+          status: data?.status || 'Verified',
+          message: data?.message || 'New password set successfully.',
+        };
+      } catch {
         return {
           ok: false,
-          status: data.status || 'Invalid ID',
-          message: data.error || data.message || 'Unable to set new password.',
+          status: 'Invalid ID',
+          message: 'Unable to save new password. Check your connection and try again.',
         };
       }
-      void refreshBootstrapStatus();
-      return {
-        ok: true,
-        status: data.status || 'Verified',
-        message: data.message || 'New password set successfully.',
-      };
     },
     [refreshBootstrapStatus]
   );
@@ -268,29 +307,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string;
       confirmPassword: string;
     }): Promise<AuthActionResult> => {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = (await res.json()) as {
-        status?: 'Verified' | 'Pending' | 'Invalid ID';
-        message?: string;
-        error?: string;
-      };
-      if (!res.ok) {
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const data = await safeJson<{
+          status?: 'Verified' | 'Pending' | 'Invalid ID';
+          message?: string;
+          error?: string;
+        }>(res);
+        if (!res.ok) {
+          return {
+            ok: false,
+            status: data?.status || 'Invalid ID',
+            message: data?.error || data?.message || 'Registration failed.',
+          };
+        }
+        void refreshBootstrapStatus();
+        return {
+          ok: true,
+          status: data?.status || 'Verified',
+          message: data?.message || 'Registration completed.',
+        };
+      } catch {
         return {
           ok: false,
-          status: data.status || 'Invalid ID',
-          message: data.error || data.message || 'Registration failed.',
+          status: 'Invalid ID',
+          message: 'Unable to reach server. Please try again.',
         };
       }
-      void refreshBootstrapStatus();
-      return {
-        ok: true,
-        status: data.status || 'Verified',
-        message: data.message || 'Registration completed.',
-      };
     },
     [refreshBootstrapStatus]
   );
@@ -301,39 +348,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string,
       options?: { portal?: 'user' | 'admin'; role?: 'student' | 'teacher' | 'admin' }
     ): Promise<AuthActionResult> => {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          identifier,
-          password,
-          portal: options?.portal,
-          role: options?.role,
-        }),
-      });
-      const data = (await res.json()) as {
-        status?: 'Verified' | 'Pending' | 'Invalid ID';
-        message?: string;
-        error?: string;
-        token?: string;
-        user?: ApiAuthUser;
-      };
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier,
+            password,
+            portal: options?.portal,
+            role: options?.role,
+          }),
+        });
+        const data = await safeJson<{
+          status?: 'Verified' | 'Pending' | 'Invalid ID';
+          message?: string;
+          error?: string;
+          token?: string;
+          user?: ApiAuthUser;
+        }>(res);
 
-      if (!res.ok || !data.token || !data.user) {
+        if (!res.ok || !data?.token || !data?.user) {
+          return {
+            ok: false,
+            status: data?.status || 'Invalid ID',
+            message:
+              data?.error ||
+              data?.message ||
+              (res.status >= 500
+                ? 'Server temporarily unavailable. Please try again in a moment.'
+                : 'Sign in failed.'),
+          };
+        }
+
+        setToken(data.token);
+        setUser(data.user);
+        return {
+          ok: true,
+          status: 'Verified',
+          message: data.message || 'Signed in successfully.',
+        };
+      } catch {
         return {
           ok: false,
-          status: data.status || 'Invalid ID',
-          message: data.error || data.message || 'Sign in failed.',
+          status: 'Invalid ID',
+          message: 'Unable to connect to the authentication server. Please try again.',
         };
       }
-
-      setToken(data.token);
-      setUser(data.user);
-      return {
-        ok: true,
-        status: 'Verified',
-        message: data.message || 'Signed in successfully.',
-      };
     },
     []
   );
@@ -345,32 +405,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string;
       confirmPassword: string;
     }): Promise<AuthActionResult> => {
-      const res = await fetch('/api/auth/setup-admin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = (await res.json()) as {
-        status?: 'Verified' | 'Pending' | 'Invalid ID';
-        message?: string;
-        error?: string;
-        token?: string;
-        user?: ApiAuthUser;
-      };
-      if (!res.ok || !data.token || !data.user) {
+      try {
+        const res = await fetch('/api/auth/setup-admin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const data = await safeJson<{
+          status?: 'Verified' | 'Pending' | 'Invalid ID';
+          message?: string;
+          error?: string;
+          token?: string;
+          user?: ApiAuthUser;
+        }>(res);
+        if (!res.ok || !data?.token || !data?.user) {
+          return {
+            ok: false,
+            message: data?.error || data?.message || 'Unable to configure admin account.',
+          };
+        }
+        setToken(data.token);
+        setUser(data.user);
+        void refreshBootstrapStatus();
+        return {
+          ok: true,
+          status: 'Verified',
+          message: data.message || 'Administrator initialized.',
+        };
+      } catch {
         return {
           ok: false,
-          message: data.error || data.message || 'Unable to configure admin account.',
+          message: 'Unable to reach server. Please try again.',
         };
       }
-      setToken(data.token);
-      setUser(data.user);
-      void refreshBootstrapStatus();
-      return {
-        ok: true,
-        status: 'Verified',
-        message: data.message || 'Administrator initialized.',
-      };
     },
     [refreshBootstrapStatus]
   );

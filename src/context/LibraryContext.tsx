@@ -495,6 +495,11 @@ function createEmptyShellDatabase(): LibraryDatabase {
   };
 }
 
+function buildDeterministicUmsMemberId(universityId: string): string {
+  const safe = universityId.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '');
+  return `mem-ums-${safe || 'student'}`.slice(0, 120);
+}
+
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const { user: authUser, logoutUser } = useAuth();
   const [db, setDb] = useState<LibraryDatabase>(() => normalizeDatabase(createSeedDatabase()));
@@ -512,18 +517,24 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       )
     : undefined;
 
+  const effectiveStudentMemberId =
+    authUser?.role === 'student'
+      ? matchedMember?.id ?? buildDeterministicUmsMemberId(authUser.universityId)
+      : undefined;
+
   const session: AuthSession | null = authUser
     ? {
         role: authUser.role === 'student' ? 'member' : authUser.role,
         name: authUser.fullName,
         email: authUser.email,
-        memberId: matchedMember?.id,
+        memberId: effectiveStudentMemberId,
         universityId: authUser.universityId,
       }
     : null;
 
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const dbReadyRef = useRef(false);
+  const syncedUmsMemberIdsRef = useRef<Set<string>>(new Set());
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -793,6 +804,61 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       unsubscribe?.();
     };
   }, [reconnectTick]);
+
+  // Ensure every UMS-verified student has a linked library member record for borrowing, holds, wishlist & fines
+  useEffect(() => {
+    if (!authUser || authUser.role !== 'student' || isDbLoading) return;
+    if (matchedMember) return;
+
+    const deterministicId = buildDeterministicUmsMemberId(authUser.universityId);
+    const memberCode = (authUser.universityId || '').trim().slice(0, 60) || deterministicId;
+    const fullName = (authUser.fullName || 'Student Member').trim().slice(0, 200);
+    const email = (authUser.email || `${deterministicId}@pundrauniversity.edu.bd`).trim().slice(0, 200);
+    const department = (authUser.departmentName || 'General Department').trim().slice(0, 160);
+
+    const autoMember: Member = {
+      id: deterministicId,
+      memberCode,
+      fullName,
+      email,
+      phone: (authUser.phone || '').trim(),
+      department,
+      ...(authUser.section ? { semester: `Section ${authUser.section}` } : {}),
+      ...(authUser.batchName ? { currentSession: authUser.batchName } : {}),
+      registrationDate: todayISO(),
+      status: 'Active',
+      password: '',
+    };
+
+    setDb((prev) => {
+      const exists = prev.members.some(
+        (m) =>
+          m.id === autoMember.id ||
+          m.memberCode.toLowerCase() === autoMember.memberCode.toLowerCase() ||
+          m.email.toLowerCase() === autoMember.email.toLowerCase()
+      );
+      if (exists) return prev;
+      return {
+        ...prev,
+        members: [autoMember, ...prev.members],
+      };
+    });
+
+    if (dbReadyRef.current && !syncedUmsMemberIdsRef.current.has(autoMember.id)) {
+      syncedUmsMemberIdsRef.current.add(autoMember.id);
+      persistOps(
+        [
+          {
+            type: 'set',
+            collectionName: FIRESTORE_COLLECTIONS.members,
+            docId: autoMember.id,
+            data: autoMember as unknown as Record<string, unknown>,
+          },
+        ],
+        'Failed to sync student membership profile to Firestore.'
+      );
+    }
+  }, [authUser, isDbLoading, matchedMember, persistOps]);
 
   const login = useCallback(
     (_identifier: string, _password: string): ActionResult => {
@@ -2080,8 +2146,14 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     (bookId: string, memberId: string): ActionResult => {
       const book = db.books.find((b) => b.id === bookId);
       const member = db.members.find((m) => m.id === memberId);
-      if (!book) return { ok: false, message: 'Book not found.' };
-      if (!member) return { ok: false, message: 'Member not found.' };
+      if (!book) {
+        showToast('error', 'Book not found.');
+        return { ok: false, message: 'Book not found.' };
+      }
+      if (!member) {
+        showToast('error', 'Member profile is still syncing. Please try again in a moment.');
+        return { ok: false, message: 'Member not found.' };
+      }
       if (member.status !== 'Active') {
         showToast('error', 'Inactive members cannot place book holds.');
         return { ok: false, message: 'Inactive members cannot place holds.' };
@@ -2326,6 +2398,10 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // Member Reading Wishlist
   const toggleWishlist = useCallback(
     (memberId: string, bookId: string) => {
+      if (!memberId) {
+        showToast('error', 'Unable to save book until your membership profile loads.');
+        return;
+      }
       const book = db.books.find((b) => b.id === bookId);
       const currentList = db.wishlist?.[memberId] ?? [];
       const exists = currentList.includes(bookId);

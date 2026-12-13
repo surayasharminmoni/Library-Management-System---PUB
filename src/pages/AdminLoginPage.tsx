@@ -65,9 +65,8 @@ export function AdminLoginPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const passwordUnlocked = emailValid;
-  const canSignIn = passwordUnlocked && password.length >= 1 && !submitting;
+  const identifierValid = email.trim().length >= 3;
+  const canSignIn = identifierValid && password.length >= 1 && !submitting;
 
   const handleAdminSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,20 +130,18 @@ export function AdminLoginPage() {
               label="Admin Email"
               htmlFor="admin-login-email"
               unlocked={true}
-              completed={emailValid}
+              completed={identifierValid}
             />
             <input
               id="admin-login-email"
-              type="email"
+              type="text"
+              inputMode="email"
               required
               autoComplete="username"
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
                 setErrorMessage('');
-                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.target.value.trim())) {
-                  setPassword('');
-                }
               }}
               placeholder="library@pundrauniversity.edu.bd"
               className={adminGlassInputClass}
@@ -156,8 +153,8 @@ export function AdminLoginPage() {
               step={2}
               label="Password"
               htmlFor="admin-login-password"
-              unlocked={passwordUnlocked}
-              completed={passwordUnlocked && password.length > 0}
+              unlocked={true}
+              completed={password.length > 0}
             />
             <div className="relative">
               <input
@@ -165,7 +162,6 @@ export function AdminLoginPage() {
                 type={showPassword ? 'text' : 'password'}
                 required
                 autoComplete="current-password"
-                disabled={!passwordUnlocked}
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
@@ -176,10 +172,9 @@ export function AdminLoginPage() {
               />
               <button
                 type="button"
-                disabled={!passwordUnlocked}
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-blue-100/75 transition-colors hover:text-white disabled:opacity-35"
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-blue-100/75 transition-colors hover:text-white"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

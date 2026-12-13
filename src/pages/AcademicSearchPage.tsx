@@ -64,6 +64,7 @@ export function AcademicSearchPage() {
 
   const [previewItem, setPreviewItem] = useState<DigitalResourceItem | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   const runSearch = useCallback(
     async (overrides?: {
@@ -168,12 +169,15 @@ export function AcademicSearchPage() {
       setPreviewUrl(null);
     }
     setPreviewItem(item);
+    setPreviewLoading(true);
     try {
       const { blob } = await apiFetchBlob(`/api/resources/${item.id}/view`);
       setPreviewUrl(URL.createObjectURL(blob));
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Unable to preview file.');
       setPreviewItem(null);
+    } finally {
+      setPreviewLoading(false);
     }
   };
 
@@ -497,15 +501,45 @@ export function AcademicSearchPage() {
         }
         maxWidthClass="max-w-4xl"
       >
-        {previewUrl && previewItem?.mime_type === 'application/pdf' ? (
-          <iframe
-            src={previewUrl}
-            title={previewItem.title}
-            className="h-[62vh] w-full rounded-[10px] border border-slate-200"
-          />
-        ) : (
-          <div className="py-10 text-center text-xs text-slate-600">
-            {previewItem ? 'Click Download to open this file format locally.' : 'Loading...'}
+        {previewItem && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>
+                {previewItem.faculty_name} · {previewItem.department_name} · {previewItem.program_name}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleDownload(previewItem)}
+                className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download File</span>
+              </button>
+            </div>
+
+            {previewLoading ? (
+              <div className="flex h-[55vh] items-center justify-center rounded-[10px] border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                Loading document preview...
+              </div>
+            ) : previewUrl && previewItem.mime_type === 'application/pdf' ? (
+              <iframe
+                src={previewUrl}
+                title={previewItem.title}
+                className="h-[62vh] w-full rounded-[10px] border border-slate-200 bg-slate-50"
+              />
+            ) : previewUrl && previewItem.mime_type.startsWith('image/') ? (
+              <div className="flex max-h-[60vh] items-center justify-center overflow-auto rounded-[10px] border border-slate-200 bg-slate-50 p-4">
+                <img
+                  src={previewUrl}
+                  alt={previewItem.title}
+                  className="max-h-[54vh] rounded object-contain"
+                />
+              </div>
+            ) : (
+              <div className="rounded-[10px] border border-slate-200 bg-slate-50 py-10 text-center text-xs text-slate-600">
+                Inline preview is supported for PDF and image files. Click Download File above to open this document locally.
+              </div>
+            )}
           </div>
         )}
       </Modal>
