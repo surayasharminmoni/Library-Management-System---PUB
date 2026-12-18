@@ -269,7 +269,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           className="flex items-center justify-between rounded-[12px] border border-violet-200/70 bg-gradient-to-r from-white to-violet-50/60 px-4 py-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-violet-300"
         >
           <div>
-            <p className="text-xs font-medium text-violet-900/70">Research Theses</p>
+            <p className="text-xs font-medium text-violet-900/70">Research Thesis</p>
             <p className="mt-0.5 text-lg font-bold tabular-nums text-violet-800">
               {db.theses.length} archived
             </p>

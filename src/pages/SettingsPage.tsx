@@ -571,7 +571,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                       {user?.fullName || db.settings.adminName}
                     </h2>
                     <p className="truncate text-xs text-[#1E293B]/65">
-                      {user?.designation || db.settings.adminDesignation || 'Assistant Librarian'} ·{' '}
+                      {user?.designation || db.settings.adminDesignation || 'Chief Librarian'} ·{' '}
                       <span className="font-mono">{user?.universityId || db.settings.adminId || 'PUB-LIB-ADM-01'}</span>
                     </p>
                   </div>

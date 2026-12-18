@@ -194,6 +194,8 @@ export interface UmsDirectoryUserRow {
   program_name: string | null;
   batch_name: string | null;
   active_otp_expires_at?: string | null;
+  ums_status?: string | null;
+  ums_record_found?: number;
 }
 
 export interface UmsDirectoryTeacherRow {

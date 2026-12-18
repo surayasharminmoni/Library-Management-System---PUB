@@ -39,7 +39,7 @@ export function TeacherPortalPage({ mode, onNavigate }: TeacherPortalPageProps) 
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-semibold text-[#1D4ED8]">
-                Verified UMS Faculty Account · {user?.designation || 'Faculty Member'}
+                Verified UIMS Faculty Account · {user?.designation || 'Faculty Member'}
               </p>
               <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-900">
                 {user?.fullName}
@@ -50,7 +50,7 @@ export function TeacherPortalPage({ mode, onNavigate }: TeacherPortalPageProps) 
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
               <CheckCircle2 className="h-4 w-4" />
-              UMS Verified
+              UIMS Verified
             </span>
           </div>
 
@@ -138,7 +138,7 @@ export function TeacherPortalPage({ mode, onNavigate }: TeacherPortalPageProps) 
         <div className="rounded-[12px] border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Digital Library Archive</p>
           <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">{digitalCount}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Theses &amp; research papers</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Thesis &amp; research papers</p>
         </div>
         <div className="rounded-[12px] border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">My Uploaded Documents</p>
@@ -148,7 +148,7 @@ export function TeacherPortalPage({ mode, onNavigate }: TeacherPortalPageProps) 
           <p className="mt-0.5 text-[11px] text-slate-500">Published by your account</p>
         </div>
         <div className="rounded-[12px] border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium text-slate-500">UMS Account Status</p>
+          <p className="text-xs font-medium text-slate-500">UIMS Account Status</p>
           <p className="mt-2 text-2xl font-bold text-emerald-700">Verified</p>
           <p className="mt-0.5 font-mono text-[11px] text-slate-500">{user?.universityId}</p>
         </div>

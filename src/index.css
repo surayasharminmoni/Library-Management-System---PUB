@@ -76,6 +76,17 @@
     color: #94A3B8 !important;
   }
 
+  input.auth-glass-field:-webkit-autofill,
+  input.auth-glass-field:-webkit-autofill:hover,
+  input.auth-glass-field:-webkit-autofill:focus,
+  input.auth-glass-field:-webkit-autofill:active {
+    -webkit-text-fill-color: #FFFFFF !important;
+    caret-color: #FFFFFF;
+    -webkit-box-shadow: 0 0 0 1000px #172B4D inset !important;
+    box-shadow: 0 0 0 1000px #172B4D inset !important;
+    transition: background-color 9999s ease-in-out 0s;
+  }
+
   select:focus-visible,
   input:focus-visible,
   textarea:focus-visible,

@@ -19,6 +19,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
 import type {
   IssuedOtpResponse,
+  UmsCheckResult,
   UmsDirectoryStudentRow,
   UmsDirectoryTeacherRow,
   UmsDirectoryUserRow,
@@ -69,7 +70,7 @@ function ModalStepLabel({
 }
 
 export function UmsManagementPage() {
-  const { taxonomy, apiFetch, refreshTaxonomy } = useAuth();
+  const { taxonomy, apiFetch, refreshTaxonomy, checkUmsId } = useAuth();
   const { showToast } = useLibrary();
 
   const [activeTab, setActiveTab] = useState<UmsTab>('accounts');
@@ -79,6 +80,13 @@ export function UmsManagementPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [directorySearch, setDirectorySearch] = useState('');
+
+  // Live UIMS ID Verification Lookup
+  const [verifyRole, setVerifyRole] = useState<'student' | 'teacher'>('student');
+  const [verifyIdInput, setVerifyIdInput] = useState('');
+  const [verifyingId, setVerifyingId] = useState(false);
+  const [verifyLookupResult, setVerifyLookupResult] = useState<UmsCheckResult | null>(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   // Add Student Modal (strict cascading: Faculty -> Department -> Program -> Batch -> Section -> Status)
   const [addStudentOpen, setAddStudentOpen] = useState(false);
@@ -133,7 +141,7 @@ export function UmsManagementPage() {
       setStudents(data.students);
     } catch (err) {
       if (!silent) {
-        setError(err instanceof Error ? err.message : 'Unable to load UMS directory.');
+        setError(err instanceof Error ? err.message : 'Unable to load UIMS directory.');
       }
     } finally {
       if (!silent) {
@@ -216,6 +224,57 @@ export function UmsManagementPage() {
       await loadDirectory();
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Update failed.');
+    }
+  };
+
+  const handleLiveUimsCheck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = verifyIdInput.trim();
+    if (cleaned.length < 3) return;
+    setVerifyingId(true);
+    try {
+      const res = await checkUmsId(verifyRole, cleaned);
+      setVerifyLookupResult(res);
+    } finally {
+      setVerifyingId(false);
+    }
+  };
+
+  const handleUpdateStudentStatus = async (studentId: string, status: string) => {
+    setUpdatingStatusId(`student:${studentId}`);
+    try {
+      const res = await apiFetch<{ message: string }>(
+        `/api/ums/students/${encodeURIComponent(studentId)}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        }
+      );
+      showToast('success', res.message);
+      await loadDirectory(true);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Status update failed.');
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
+  const handleUpdateTeacherStatus = async (teacherId: string, status: string) => {
+    setUpdatingStatusId(`teacher:${teacherId}`);
+    try {
+      const res = await apiFetch<{ message: string }>(
+        `/api/ums/teachers/${encodeURIComponent(teacherId)}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        }
+      );
+      showToast('success', res.message);
+      await loadDirectory(true);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Status update failed.');
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -376,7 +435,7 @@ export function UmsManagementPage() {
       {/* Header & Actions */}
       <div className="flex flex-col gap-4 rounded-[12px] border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-base font-bold tracking-tight text-slate-900">
-          UMS Directory &amp; Verification
+          UIMS Directory &amp; Verification
         </h2>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -394,7 +453,7 @@ export function UmsManagementPage() {
             className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Add UMS Student</span>
+            <span>Add UIMS Student</span>
           </button>
           <button
             type="button"
@@ -402,18 +461,118 @@ export function UmsManagementPage() {
             className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 text-[#1D4ED8]" />
-            <span>Add UMS Teacher</span>
+            <span>Add UIMS Teacher</span>
           </button>
         </div>
       </div>
+
+      {/* Live UIMS ID Verification Lookup */}
+      <form
+        onSubmit={(e) => void handleLiveUimsCheck(e)}
+        className="rounded-[12px] border border-slate-200 bg-white p-4 space-y-3"
+      >
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2 shrink-0">
+            <ShieldCheck className="h-4 w-4 text-[#1D4ED8]" />
+            <span className="text-xs font-semibold text-slate-900">
+              Live UIMS ID Verification
+            </span>
+          </div>
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <select
+              value={verifyRole}
+              onChange={(e) => {
+                setVerifyRole(e.target.value as 'student' | 'teacher');
+                setVerifyLookupResult(null);
+              }}
+              aria-label="Role for UIMS check"
+              className="rounded-[8px] border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-[#1D4ED8] focus:bg-white"
+            >
+              <option value="student">Student</option>
+              <option value="teacher">Teacher</option>
+            </select>
+            <input
+              type="text"
+              value={verifyIdInput}
+              onChange={(e) => {
+                setVerifyIdInput(e.target.value);
+                setVerifyLookupResult(null);
+              }}
+              placeholder={
+                verifyRole === 'student'
+                  ? 'Enter UIMS Student ID to verify...'
+                  : 'Enter UIMS Teacher ID to verify...'
+              }
+              className="flex-1 min-w-[200px] rounded-[8px] border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-900 placeholder:font-sans placeholder:text-slate-400 outline-none focus:border-[#1D4ED8] focus:bg-white"
+            />
+            <button
+              type="submit"
+              disabled={verifyingId || verifyIdInput.trim().length < 3}
+              className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 whitespace-nowrap"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>{verifyingId ? 'Checking UIMS...' : 'Verify in UIMS'}</span>
+            </button>
+          </div>
+        </div>
+
+        {verifyLookupResult && (
+          <div
+            className={`flex flex-col gap-2 rounded-[10px] border px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between ${
+              verifyLookupResult.status === 'Verified'
+                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                : verifyLookupResult.status === 'Pending'
+                ? 'border-amber-200 bg-amber-50/70 text-amber-900'
+                : 'border-rose-200 bg-rose-50/70 text-rose-900'
+            }`}
+          >
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-semibold">
+                {verifyLookupResult.status} — {verifyLookupResult.message}
+              </p>
+              {verifyLookupResult.profile && (
+                <p className="text-[11px] opacity-90">
+                  <span className="font-semibold">{verifyLookupResult.profile.fullName}</span> (
+                  <span className="font-mono">{verifyLookupResult.profile.universityId}</span>) ·{' '}
+                  {verifyLookupResult.profile.departmentName}
+                  {verifyLookupResult.profile.programName
+                    ? ` · ${verifyLookupResult.profile.programName}`
+                    : ''}
+                  {verifyLookupResult.profile.batchName
+                    ? ` · ${verifyLookupResult.profile.batchName}`
+                    : ''}{' '}
+                  · UIMS Status: <span className="font-semibold">{verifyLookupResult.profile.umsStatus}</span>
+                  {verifyLookupResult.alreadyRegistered
+                    ? ` · Portal Account: ${verifyLookupResult.existingVerificationStatus || 'Registered'}`
+                    : ' · Not yet activated on portal'}
+                </p>
+              )}
+            </div>
+            {verifyLookupResult.profile &&
+              verifyLookupResult.profile.umsStatus !== 'Suspended' && (
+                <button
+                  type="button"
+                  disabled={issuingOtp}
+                  onClick={() =>
+                    void issueOtpFor(verifyRole, verifyLookupResult.profile!.universityId)
+                  }
+                  className="inline-flex items-center gap-1 rounded-[7px] bg-[#0B1F3A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#132F55] whitespace-nowrap shrink-0 w-fit"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  <span>Issue OTP</span>
+                </button>
+              )}
+          </div>
+        )}
+      </form>
 
       {/* Tab Bar */}
       <div className="flex flex-wrap items-center gap-1 rounded-[10px] border border-slate-200 bg-white p-1 w-fit">
         {(
           [
             { id: 'accounts', label: `Account Verification (${users.length})` },
-            { id: 'students', label: `UMS Students (${students.length})` },
-            { id: 'teachers', label: `UMS Teachers (${teachers.length})` },
+            { id: 'students', label: `UIMS Students (${students.length})` },
+            { id: 'teachers', label: `UIMS Teachers (${teachers.length})` },
             { id: 'structure', label: 'Academic Structure' },
           ] as const
         ).map((tab) => (
@@ -463,12 +622,17 @@ export function UmsManagementPage() {
                       <th className="px-4 py-3">Name &amp; Email</th>
                       <th className="px-4 py-3">Role</th>
                       <th className="px-4 py-3">Department / Program</th>
+                      <th className="px-4 py-3">UIMS Record</th>
                       <th className="px-4 py-3">Verification Status</th>
                       <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {users.map((u) => (
+                    {users.map((u) => {
+                      const canVerifyInUims =
+                        u.role === 'admin' ||
+                        (Boolean(u.ums_record_found) && u.ums_status !== 'Suspended');
+                      return (
                       <tr key={u.id} className="hover:bg-slate-50">
                         <td className="px-5 py-3 font-mono text-xs font-semibold tabular-nums text-slate-900 whitespace-nowrap">
                           {u.university_id}
@@ -483,6 +647,25 @@ export function UmsManagementPage() {
                         <td className="px-4 py-3 text-xs text-slate-600">
                           {u.department_name || 'Central Library'}
                           {u.batch_name ? ` · ${u.batch_name}` : ''}
+                        </td>
+                        <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
+                          {u.role === 'admin' ? (
+                            <span className="text-slate-500">System Account</span>
+                          ) : u.ums_record_found ? (
+                            <span
+                              className={
+                                u.ums_status === 'Active'
+                                  ? 'text-emerald-700'
+                                  : u.ums_status === 'Suspended'
+                                  ? 'text-rose-700'
+                                  : 'text-amber-700'
+                              }
+                            >
+                              Matched · {u.ums_status || 'Active'}
+                            </span>
+                          ) : (
+                            <span className="text-rose-700">Not in UIMS</span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
                           {u.verification_status === 'Verified' ? (
@@ -512,14 +695,19 @@ export function UmsManagementPage() {
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                disabled={issuingOtp}
+                                disabled={issuingOtp || !canVerifyInUims}
+                                title={
+                                  !canVerifyInUims
+                                    ? 'Account must match a non-suspended UIMS record'
+                                    : undefined
+                                }
                                 onClick={() =>
                                   void issueOtpFor(
                                     u.role === 'teacher' ? 'teacher' : 'student',
                                     u.university_id
                                   )
                                 }
-                                className="inline-flex items-center gap-1 rounded-[7px] border border-[#1D4ED8]/30 bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-blue-100 whitespace-nowrap"
+                                className="inline-flex items-center gap-1 rounded-[7px] border border-[#1D4ED8]/30 bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-blue-100 disabled:opacity-45 whitespace-nowrap"
                               >
                                 <KeyRound className="h-3 w-3" />
                                 <span>{u.active_otp_expires_at ? 'Reissue OTP' : 'Issue OTP'}</span>
@@ -527,8 +715,14 @@ export function UmsManagementPage() {
                               {u.verification_status !== 'Verified' && (
                                 <button
                                   type="button"
+                                  disabled={!canVerifyInUims}
+                                  title={
+                                    !canVerifyInUims
+                                      ? 'Cannot verify: no active UIMS record found'
+                                      : 'Approve & verify against UIMS'
+                                  }
                                   onClick={() => void handleUpdateVerification(u.id, 'Verified')}
-                                  className="rounded-[7px] bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+                                  className="rounded-[7px] bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-45"
                                 >
                                   Verify
                                 </button>
@@ -555,19 +749,20 @@ export function UmsManagementPage() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
 
-          {/* TAB 2: UMS Students */}
+          {/* TAB 2: UIMS Students */}
           {activeTab === 'students' && (
             <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
               <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs font-medium text-slate-600 tabular-nums">
-                  Showing <span className="font-semibold text-slate-900">{filteredStudents.length}</span> of {students.length} UMS students
+                  Showing <span className="font-semibold text-slate-900">{filteredStudents.length}</span> of {students.length} UIMS students
                 </p>
                 <div className="relative w-full sm:w-72">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -628,21 +823,32 @@ export function UmsManagementPage() {
                           {s.program_name} · {s.batch_name} · Sec {s.section}
                         </td>
                         <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
-                          <span
-                            className={
+                          <select
+                            aria-label={`UIMS status for ${s.full_name}`}
+                            disabled={updatingStatusId === `student:${s.student_id}`}
+                            value={s.status}
+                            onChange={(e) =>
+                              void handleUpdateStudentStatus(s.student_id, e.target.value)
+                            }
+                            className={`rounded-[7px] border border-slate-200 bg-white px-2 py-1 text-xs font-semibold outline-none focus:border-[#1D4ED8] ${
                               s.status === 'Active'
                                 ? 'text-emerald-700'
                                 : s.status === 'Graduated'
                                 ? 'text-[#1D4ED8]'
+                                : s.status === 'Suspended'
+                                ? 'text-rose-700'
                                 : 'text-amber-700'
-                            }
+                            }`}
                           >
-                            {s.status}
-                          </span>
+                            <option value="Active">Active</option>
+                            <option value="Inactive">Inactive</option>
+                            <option value="Graduated">Graduated</option>
+                            <option value="Suspended">Suspended</option>
+                          </select>
                           {s.active_otp_expires_at ? (
-                            <p className="text-[11px] font-medium text-[#1D4ED8]">OTP Active</p>
+                            <p className="mt-0.5 text-[11px] font-medium text-[#1D4ED8]">OTP Active</p>
                           ) : s.is_registered ? (
-                            <p className="text-[11px] font-normal text-slate-500">Account Active</p>
+                            <p className="mt-0.5 text-[11px] font-normal text-slate-500">Account Active</p>
                           ) : null}
                         </td>
                         <td className="px-5 py-3 text-right whitespace-nowrap">
@@ -664,12 +870,12 @@ export function UmsManagementPage() {
             </div>
           )}
 
-          {/* TAB 3: UMS Teachers */}
+          {/* TAB 3: UIMS Teachers */}
           {activeTab === 'teachers' && (
             <div className="overflow-hidden rounded-[12px] border border-slate-200 bg-white">
               <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs font-medium text-slate-600 tabular-nums">
-                  Showing <span className="font-semibold text-slate-900">{filteredTeachers.length}</span> of {teachers.length} UMS teachers
+                  Showing <span className="font-semibold text-slate-900">{filteredTeachers.length}</span> of {teachers.length} UIMS teachers
                 </p>
                 <div className="relative w-full sm:w-72">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -721,17 +927,25 @@ export function UmsManagementPage() {
                           {t.phone}
                         </td>
                         <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
-                          <span
-                            className={
-                              t.status === 'Active' ? 'text-emerald-700' : 'text-amber-700'
+                          <select
+                            aria-label={`UIMS status for ${t.full_name}`}
+                            disabled={updatingStatusId === `teacher:${t.teacher_id}`}
+                            value={t.status}
+                            onChange={(e) =>
+                              void handleUpdateTeacherStatus(t.teacher_id, e.target.value)
                             }
+                            className={`rounded-[7px] border border-slate-200 bg-white px-2 py-1 text-xs font-semibold outline-none focus:border-[#1D4ED8] ${
+                              t.status === 'Active' ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
                           >
-                            {t.status}
-                          </span>
+                            <option value="Active">Active</option>
+                            <option value="On Leave">On Leave</option>
+                            <option value="Inactive">Inactive</option>
+                          </select>
                           {t.active_otp_expires_at ? (
-                            <p className="text-[11px] font-medium text-[#1D4ED8]">OTP Active</p>
+                            <p className="mt-0.5 text-[11px] font-medium text-[#1D4ED8]">OTP Active</p>
                           ) : t.is_registered ? (
-                            <p className="text-[11px] font-normal text-slate-500">Account Active</p>
+                            <p className="mt-0.5 text-[11px] font-normal text-slate-500">Account Active</p>
                           ) : null}
                         </td>
                         <td className="px-5 py-3 text-right whitespace-nowrap">
@@ -818,11 +1032,11 @@ export function UmsManagementPage() {
         </>
       )}
 
-      {/* Add UMS Student Modal (Strict Sequential Academic Fields) */}
+      {/* Add UIMS Student Modal (Strict Sequential Academic Fields) */}
       <Modal
         open={addStudentOpen}
         onClose={() => setAddStudentOpen(false)}
-        title="Add UMS Student"
+        title="Add UIMS Student"
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={(e) => void handleCreateStudent(e)} className="space-y-4">
@@ -1075,17 +1289,17 @@ export function UmsManagementPage() {
               className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-500"
             >
               <GraduationCap className="h-3.5 w-3.5" />
-              <span>Save UMS Student</span>
+              <span>Save UIMS Student</span>
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Add UMS Teacher Modal (Strict Sequential Academic Fields) */}
+      {/* Add UIMS Teacher Modal (Strict Sequential Academic Fields) */}
       <Modal
         open={addTeacherOpen}
         onClose={() => setAddTeacherOpen(false)}
-        title="Add UMS Teacher"
+        title="Add UIMS Teacher"
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={(e) => void handleCreateTeacher(e)} className="space-y-4">
@@ -1259,7 +1473,7 @@ export function UmsManagementPage() {
               className="inline-flex items-center gap-1.5 rounded-[9px] bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-500"
             >
               <UserCheck className="h-3.5 w-3.5" />
-              <span>Save UMS Teacher</span>
+              <span>Save UIMS Teacher</span>
             </button>
           </div>
         </form>
@@ -1396,8 +1610,8 @@ export function UmsManagementPage() {
                   !otpRole
                     ? 'Select role first'
                     : otpRole === 'student'
-                    ? 'Enter UMS Student ID'
-                    : 'Enter UMS Teacher ID'
+                    ? 'Enter UIMS Student ID'
+                    : 'Enter UIMS Teacher ID'
                 }
                 className="w-full rounded-[9px] border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 outline-none focus:border-[#1D4ED8]"
               />

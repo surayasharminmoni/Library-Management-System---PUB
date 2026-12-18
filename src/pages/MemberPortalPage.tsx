@@ -511,7 +511,7 @@ export function MemberPortalPage({
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900">Digital Library</p>
                 <p className="truncate text-xs text-slate-500">
-                  University theses, projects &amp; research papers
+                  University thesis, projects &amp; research papers
                 </p>
               </div>
             </button>
@@ -612,7 +612,7 @@ export function MemberPortalPage({
                 [
                   { id: 'books', label: `Books (${db.books.length})`, icon: BookOpen },
                   { id: 'journals', label: `Journals (${db.journals.length})`, icon: Newspaper },
-                  { id: 'theses', label: `Theses (${db.theses.length})`, icon: GraduationCap },
+                  { id: 'theses', label: `Thesis (${db.theses.length})`, icon: GraduationCap },
                 ] as const
               ).map((tab) => {
                 const TabIcon = tab.icon;
@@ -650,7 +650,7 @@ export function MemberPortalPage({
                     ? 'Search books by title, author, or ISBN...'
                     : catalogSection === 'journals'
                     ? 'Search journals by title, editor, or publisher...'
-                    : 'Search theses by title, researcher, supervisor, or department...'
+                    : 'Search thesis by title, researcher, supervisor, or department...'
                 }
                 className="w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] py-2 pl-9 pr-3 text-sm text-[#1E293B] outline-none focus:border-[#4F46E5] focus:bg-white"
               />
@@ -911,7 +911,7 @@ export function MemberPortalPage({
             (filteredTheses.length === 0 ? (
               <EmptyState
                 icon={GraduationCap}
-                title="No matching theses"
+                title="No matching thesis"
                 description="Try adjusting your search query to browse university research archives."
               />
             ) : (
@@ -1362,7 +1362,7 @@ export function MemberPortalPage({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-emerald-700">
-                    Verified UMS Student · {studentDepartment}
+                    Verified UIMS Student · {studentDepartment}
                   </p>
                   <h2 className="mt-1 text-xl font-bold tracking-tight text-[#1E293B]">
                     {studentFullName}
@@ -1705,7 +1705,7 @@ export function MemberPortalPage({
                 </dl>
               </div>
               <p className="mt-4 text-justify text-xs leading-relaxed text-[#1E293B]/65">
-                Your Student ID and academic details are verified directly against UMS. You can update your password below anytime, or request a single-use Admin OTP from the {db.settings.libraryName} desk ({db.settings.contactPhone}) if you ever lose access.
+                Your Student ID and academic details are verified directly against UIMS. You can update your password below anytime, or request a single-use Admin OTP from the {db.settings.libraryName} desk ({db.settings.contactPhone}) if you ever lose access.
               </p>
             </div>
           </div>

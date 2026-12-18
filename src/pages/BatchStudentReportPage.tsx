@@ -477,7 +477,7 @@ export function BatchStudentReportPage() {
           <div className="p-4">
             <EmptyState
               icon={Users}
-              title="No students match the selected UMS criteria"
+              title="No students match the selected UIMS criteria"
               description="Adjust Faculty, Department, Program / Stream, Batch, Section, or Status and click Search."
               actionLabel="Show All Students"
               onAction={handleReset}

@@ -22,7 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
 import { PasswordStrengthChecklist } from '../components/PasswordStrengthChecklist';
 import { evaluatePasswordStrength } from '../utils/passwordStrength';
-import { AdminNavPage } from '../types/library';
+import { AdminNavPage, ApiAuthUser } from '../types/library';
 import {
   formatCurrency,
   formatDate,
@@ -37,7 +37,7 @@ interface AdminProfilePageProps {
 const ADMIN_PERMISSIONS = [
   {
     title: 'Catalog & Archival Governance',
-    detail: 'Create, update, and retire books, categories, academic journals, and research theses.',
+    detail: 'Create, update, and retire books, categories, academic journals, and research thesis.',
   },
   {
     title: 'Member Registration & Credentials',
@@ -54,19 +54,23 @@ const ADMIN_PERMISSIONS = [
 ];
 
 export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
-  const { apiFetch } = useAuth();
+  const { user, apiFetch, setAuthenticatedUser } = useAuth();
   const { db, updateSettings, showToast } = useLibrary();
   const today = todayISO();
 
-  const [adminName, setAdminName] = useState(db.settings.adminName);
-  const [adminEmail, setAdminEmail] = useState(db.settings.adminEmail);
-  const [adminId, setAdminId] = useState(db.settings.adminId || 'PUB-LIB-ADM-01');
-  const [adminDesignation, setAdminDesignation] = useState(
-    db.settings.adminDesignation || 'Assistant Librarian'
-  );
-  const [adminPhone, setAdminPhone] = useState(
-    db.settings.adminPhone || '+880 1313-377056'
-  );
+  const resolvedAdminName = user?.fullName || db.settings.adminName || 'Md. Rafiqul Islam';
+  const resolvedAdminEmail = user?.email || db.settings.adminEmail || 'library@pundrauniversity.edu.bd';
+  const resolvedAdminId = user?.universityId || db.settings.adminId || 'PUB-LIB-ADM-01';
+  const resolvedAdminDesignation =
+    user?.designation || db.settings.adminDesignation || 'Chief Librarian';
+  const resolvedAdminPhone =
+    user?.phone || db.settings.adminPhone || '+880 1713-377076';
+
+  const [adminName, setAdminName] = useState(resolvedAdminName);
+  const [adminEmail, setAdminEmail] = useState(resolvedAdminEmail);
+  const [adminId, setAdminId] = useState(resolvedAdminId);
+  const [adminDesignation, setAdminDesignation] = useState(resolvedAdminDesignation);
+  const [adminPhone, setAdminPhone] = useState(resolvedAdminPhone);
   const [adminOffice, setAdminOffice] = useState(
     db.settings.adminOffice || 'Central Digital Library, Main Building, Gokul, Bogura'
   );
@@ -74,6 +78,8 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
     db.settings.adminJoinedDate || '2021-08-15'
   );
   const [adminBio, setAdminBio] = useState(db.settings.adminBio || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -84,22 +90,22 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
   const [updatingPassword, setUpdatingPassword] = useState(false);
 
   useEffect(() => {
-    setAdminName(db.settings.adminName);
-    setAdminEmail(db.settings.adminEmail);
-    setAdminId(db.settings.adminId || 'PUB-LIB-ADM-01');
+    setAdminName(user?.fullName || db.settings.adminName || 'Md. Rafiqul Islam');
+    setAdminEmail(user?.email || db.settings.adminEmail || 'library@pundrauniversity.edu.bd');
+    setAdminId(user?.universityId || db.settings.adminId || 'PUB-LIB-ADM-01');
     setAdminDesignation(
-      db.settings.adminDesignation || 'Assistant Librarian'
+      user?.designation || db.settings.adminDesignation || 'Chief Librarian'
     );
-    setAdminPhone(db.settings.adminPhone || '+880 1313-377056');
+    setAdminPhone(user?.phone || db.settings.adminPhone || '+880 1713-377076');
     setAdminOffice(
       db.settings.adminOffice || 'Central Digital Library, Main Building, Gokul, Bogura'
     );
     setAdminJoinedDate(db.settings.adminJoinedDate || '2021-08-15');
     setAdminBio(db.settings.adminBio || '');
-  }, [db.settings]);
+  }, [user, db.settings]);
 
-  const adminInitials = (db.settings.adminName || 'AD')
-    .replace(/^(Dr\.|Prof\.|Mr\.|Ms\.|Mrs\.)\s+/i, '')
+  const adminInitials = (resolvedAdminName || 'AD')
+    .replace(/^(Dr\.|Prof\.|Mr\.|Ms\.|Mrs\.|Md\.)\s+/i, '')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
@@ -119,19 +125,51 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
 
   const recentEvents = db.notifications.slice(0, 5);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings({
-      adminName: adminName.trim() || 'Md. Abdul Karim',
-      adminEmail: adminEmail.trim() || 'library@pundrauniversity.edu.bd',
-      adminId: adminId.trim() || 'PUB-LIB-ADM-01',
-      adminDesignation:
-        adminDesignation.trim() || 'Assistant Librarian',
-      adminPhone: adminPhone.trim(),
-      adminOffice: adminOffice.trim(),
-      adminJoinedDate: adminJoinedDate || '2021-08-15',
-      adminBio: adminBio.trim(),
-    });
+    setProfileError('');
+    const nextName = adminName.trim();
+    const nextEmail = adminEmail.trim().toLowerCase();
+    const nextDesignation = adminDesignation.trim() || 'Chief Librarian';
+    const nextPhone = adminPhone.trim();
+
+    if (nextName.length < 2) {
+      setProfileError('Full Name must be at least 2 characters.');
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      const res = await apiFetch<{ message: string; user: ApiAuthUser }>('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fullName: nextName,
+          email: nextEmail,
+          phone: nextPhone,
+          designation: nextDesignation,
+        }),
+      });
+      if (res.user) {
+        setAuthenticatedUser(res.user);
+      }
+      updateSettings({
+        adminName: res.user?.fullName || nextName,
+        adminEmail: res.user?.email || nextEmail,
+        adminId: res.user?.universityId || resolvedAdminId,
+        adminDesignation: res.user?.designation || nextDesignation,
+        adminPhone: res.user?.phone ?? nextPhone,
+        adminOffice: adminOffice.trim(),
+        adminJoinedDate: adminJoinedDate || '2021-08-15',
+        adminBio: adminBio.trim(),
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to save administrator profile.';
+      setProfileError(message);
+      showToast('error', message);
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -186,7 +224,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
                   ·
                 </span>
                 <span className="font-mono font-semibold text-slate-200">
-                  {db.settings.adminId || 'PUB-LIB-ADM-01'}
+                  {resolvedAdminId}
                 </span>
                 <span aria-hidden="true" className="text-slate-500">
                   ·
@@ -194,16 +232,15 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
                 <span className="text-slate-300">{db.settings.libraryCode}</span>
               </div>
               <h2 className="mt-1.5 text-xl font-bold tracking-tight text-white">
-                {db.settings.adminName}
+                {resolvedAdminName}
               </h2>
               <p className="mt-0.5 text-xs text-slate-300">
-                {db.settings.adminDesignation || 'Assistant Librarian'} ·{' '}
-                {db.settings.libraryName}
+                {resolvedAdminDesignation} · {db.settings.libraryName}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300/90">
                 <span className="inline-flex items-center gap-1.5">
                   <Mail className="h-3.5 w-3.5 text-amber-300/80" />
-                  <span>{db.settings.adminEmail}</span>
+                  <span>{resolvedAdminEmail}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <MapPin className="h-3.5 w-3.5 text-amber-300/80" />
@@ -253,7 +290,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
             {db.books.length + db.journals.length + db.theses.length}
           </p>
           <p className="mt-0.5 text-[11px] tabular-nums text-[#1E293B]/55">
-            {totalCopies} book copies · {db.journals.length} journals · {db.theses.length} theses
+            {totalCopies} book copies · {db.journals.length} journals · {db.theses.length} thesis
           </p>
         </button>
 
@@ -317,7 +354,7 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
         {/* Left: Editable Admin Identity & Security */}
         <div className="space-y-6 lg:col-span-7">
           <form
-            onSubmit={handleSaveProfile}
+            onSubmit={(e) => void handleSaveProfile(e)}
             className="rounded-[12px] border border-[#1E293B]/10 bg-white p-5 space-y-5"
           >
             <div className="flex flex-col gap-3 border-b border-[#1E293B]/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -326,12 +363,19 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
               </h3>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 w-fit whitespace-nowrap"
+                disabled={savingProfile}
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 w-fit whitespace-nowrap"
               >
                 <Save className="h-3.5 w-3.5 text-amber-300" />
-                <span>Save Admin Profile</span>
+                <span>{savingProfile ? 'Saving...' : 'Save Admin Profile'}</span>
               </button>
             </div>
+
+            {profileError && (
+              <div className="rounded-[10px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {profileError}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -353,10 +397,9 @@ export function AdminProfilePage({ onNavigate }: AdminProfilePageProps) {
                 </label>
                 <input
                   type="text"
-                  required
+                  readOnly
                   value={adminId}
-                  onChange={(e) => setAdminId(e.target.value)}
-                  className="mt-1 w-full rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#1E293B] outline-none focus:border-[#0F172A] focus:bg-white"
+                  className="mt-1 w-full cursor-not-allowed rounded-[10px] border border-[#1E293B]/12 bg-slate-100 px-3 py-2 font-mono text-sm text-slate-600 outline-none"
                 />
               </div>
 

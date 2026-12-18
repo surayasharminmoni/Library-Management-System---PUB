@@ -273,6 +273,19 @@ export async function requireAuth(
       return;
     }
 
+    if (user.role === 'student') {
+      const studentStatusRow = db
+        .prepare('SELECT status FROM ums_students WHERE lower(student_id) = lower(?) LIMIT 1')
+        .get(user.universityId) as { status: string } | undefined;
+      if (studentStatusRow?.status === 'Suspended') {
+        res.status(403).json({
+          status: 'Invalid ID',
+          error: 'Account suspended in UIMS. Contact Library Administration.',
+        });
+        return;
+      }
+    }
+
     req.user = user;
     req.authToken = token;
     req.authSource = source;

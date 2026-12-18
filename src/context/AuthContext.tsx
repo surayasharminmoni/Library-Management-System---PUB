@@ -70,6 +70,7 @@ interface AuthContextValue {
     confirmPassword: string;
   }) => Promise<AuthActionResult>;
   logoutUser: () => void;
+  setAuthenticatedUser: (nextUser: ApiAuthUser) => void;
   apiFetch: <T>(path: string, init?: RequestInit) => Promise<T>;
   apiFetchBlob: (path: string) => Promise<{ blob: Blob; filename: string; contentType: string }>;
 }
@@ -545,6 +546,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginUser,
         setupInitialAdmin,
         logoutUser,
+        setAuthenticatedUser: setUser,
         apiFetch,
         apiFetchBlob,
       }}

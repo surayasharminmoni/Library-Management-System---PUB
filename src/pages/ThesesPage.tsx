@@ -116,7 +116,7 @@ export function ThesesPage() {
 
   const handleExportCSV = () => {
     if (filtered.length === 0) {
-      showToast('info', 'No theses match the current filter to export.');
+      showToast('info', 'No thesis records match the current filter to export.');
       return;
     }
     const headers = [
@@ -144,7 +144,7 @@ export function ThesesPage() {
       <div className="flex flex-col gap-3 rounded-[12px] border border-[#1E293B]/10 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-sm font-semibold text-[#1E293B]">
-            Research Theses Repository
+            Research Thesis Repository
           </h2>
           <p className="text-xs text-[#1E293B]/60">
             Track dissertations and research papers organized by sub-categories
@@ -193,7 +193,7 @@ export function ThesesPage() {
               setSubCategoryFilter(e.target.value);
               setPage(1);
             }}
-            aria-label="Filter theses by sub-category"
+            aria-label="Filter thesis by sub-category"
             className="rounded-[10px] border border-[#1E293B]/15 bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#1E293B] outline-none focus:border-[#4F46E5]"
           >
             <option value="all">All Sub-Categories ({db.theses.length})</option>
@@ -245,7 +245,7 @@ export function ThesesPage() {
       {filtered.length === 0 ? (
         <EmptyState
           icon={GraduationCap}
-          title="No theses found"
+          title="No thesis found"
           description="Add a research thesis or adjust your active sub-category filter."
           actionLabel="Add Thesis"
           onAction={openAdd}
@@ -433,7 +433,7 @@ export function ThesesPage() {
           if (deleting) deleteThesis(deleting.id);
         }}
         title="Delete Thesis"
-        message={`Remove "${deleting?.title}" by ${deleting?.researcher} from theses?`}
+        message={`Remove "${deleting?.title}" by ${deleting?.researcher} from thesis archive?`}
       />
     </div>
   );

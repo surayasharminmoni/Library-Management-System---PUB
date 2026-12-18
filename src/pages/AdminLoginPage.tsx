@@ -65,16 +65,25 @@ export function AdminLoginPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const emailInputRef = React.useRef<HTMLInputElement | null>(null);
+  const passwordInputRef = React.useRef<HTMLInputElement | null>(null);
+
   const identifierValid = email.trim().length >= 3;
   const canSignIn = identifierValid && password.length >= 1 && !submitting;
 
   const handleAdminSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSignIn) return;
+    if (submitting) return;
+    const resolvedEmail = (email || emailInputRef.current?.value || '').trim();
+    const resolvedPassword = password || passwordInputRef.current?.value || '';
+    if (resolvedEmail.length < 3 || resolvedPassword.length < 1) {
+      setErrorMessage('Enter your admin email and password.');
+      return;
+    }
     setErrorMessage('');
     setSubmitting(true);
     try {
-      const res = await loginUser(email.trim(), password, {
+      const res = await loginUser(resolvedEmail, resolvedPassword, {
         portal: 'admin',
         role: 'admin',
       });
@@ -122,6 +131,7 @@ export function AdminLoginPage() {
 
         <form
           onSubmit={(e) => void handleAdminSignIn(e)}
+          autoComplete="off"
           className="mt-5 space-y-4"
         >
           <div className="space-y-1.5">
@@ -133,17 +143,20 @@ export function AdminLoginPage() {
               completed={identifierValid}
             />
             <input
+              ref={emailInputRef}
               id="admin-login-email"
+              name="pub_admin_email"
               type="text"
               inputMode="email"
               required
-              autoComplete="username"
+              autoComplete="off"
+              spellCheck={false}
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
                 setErrorMessage('');
               }}
-              placeholder="library@pundrauniversity.edu.bd"
+              placeholder="Enter admin email address"
               className={adminGlassInputClass}
             />
           </div>
@@ -158,10 +171,12 @@ export function AdminLoginPage() {
             />
             <div className="relative">
               <input
+                ref={passwordInputRef}
                 id="admin-login-password"
+                name="pub_admin_password"
                 type={showPassword ? 'text' : 'password'}
                 required
-                autoComplete="current-password"
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
@@ -174,7 +189,7 @@ export function AdminLoginPage() {
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-blue-100/75 transition-colors hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-amber-200/85 transition-colors hover:bg-white/10 hover:text-white"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

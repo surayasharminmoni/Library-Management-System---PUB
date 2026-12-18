@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.ts';
 import {
+  deleteSessionFromCloud,
   ensureCloudSynced,
   pushOtpToCloudById,
   pushUmsStudentToCloud,
@@ -15,7 +16,7 @@ import {
   hashPassword,
   normalizeOneTimePassword,
 } from '../security.ts';
-import { requireAuth, requireRoles } from '../middleware.ts';
+import { requireAuth, requireRoles, revokeSessionTokenHash } from '../middleware.ts';
 import type { AuthedRequest } from '../middleware.ts';
 
 export const umsRouter = Router();
@@ -69,11 +70,29 @@ const verifyUserSchema = z.object({
   verificationStatus: z.enum(['Verified', 'Pending', 'Rejected']),
 });
 
+const updateStudentStatusSchema = z.object({
+  status: z.enum(['Active', 'Inactive', 'Graduated', 'Suspended']),
+});
+
+const updateTeacherStatusSchema = z.object({
+  status: z.enum(['Active', 'On Leave', 'Inactive']),
+});
+
 const issueOtpSchema = z.object({
   role: z.enum(['student', 'teacher']),
   universityId: z.string().trim().min(3, 'University ID is required.').max(40),
   expiresInHours: z.coerce.number().int().min(1).max(168).default(24),
 });
+
+async function revokeAllSessionsForUser(universityId: string): Promise<void> {
+  const rows = db
+    .prepare('SELECT token_hash FROM auth_sessions WHERE lower(university_id) = lower(?)')
+    .all(universityId) as Array<{ token_hash: string }>;
+  for (const row of rows) {
+    revokeSessionTokenHash(row.token_hash);
+    await deleteSessionFromCloud(row.token_hash);
+  }
+}
 
 // Relational academic hierarchy for cascading dropdowns (Verified users)
 umsRouter.get(
@@ -234,6 +253,17 @@ umsRouter.get(
           d.name AS department_name,
           p.name AS program_name,
           b.batch_name,
+          CASE
+            WHEN u.role = 'student' THEN s_rec.status
+            WHEN u.role = 'teacher' THEN t_rec.status
+            ELSE 'Active'
+          END AS ums_status,
+          CASE
+            WHEN u.role = 'admin' THEN 1
+            WHEN u.role = 'student' AND s_rec.student_id IS NOT NULL THEN 1
+            WHEN u.role = 'teacher' AND t_rec.teacher_id IS NOT NULL THEN 1
+            ELSE 0
+          END AS ums_record_found,
           (
             SELECT o.expires_at
             FROM one_time_passwords o
@@ -250,6 +280,8 @@ umsRouter.get(
         LEFT JOIN departments d ON d.id = u.department_id
         LEFT JOIN programs p ON p.id = u.program_id
         LEFT JOIN batches b ON b.id = u.batch_id
+        LEFT JOIN ums_students s_rec ON u.role = 'student' AND lower(s_rec.student_id) = lower(u.university_id)
+        LEFT JOIN ums_teachers t_rec ON u.role = 'teacher' AND lower(t_rec.teacher_id) = lower(u.university_id)
         ORDER BY
           CASE u.verification_status WHEN 'Pending' THEN 0 WHEN 'Verified' THEN 1 ELSE 2 END,
           u.created_at DESC`
@@ -333,13 +365,13 @@ umsRouter.get(
   })
 );
 
-// Admin approve / set pending / reject registered account
+// Admin approve / set pending / reject registered account (enforces real UIMS check & revokes sessions immediately)
 umsRouter.patch(
   '/users/:id/verification',
   requireAuth,
   requireRoles('admin'),
   asyncHandler<AuthedRequest>(async (req, res: Response) => {
-    await ensureCloudSynced(false);
+    await ensureCloudSynced(true);
 
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
@@ -368,20 +400,145 @@ umsRouter.patch(
     }
 
     const { verificationStatus } = parsed.data;
+    const matchedUmsRow =
+      target.role === 'student'
+        ? (db
+            .prepare('SELECT student_id AS uid, status FROM ums_students WHERE lower(student_id) = lower(?) LIMIT 1')
+            .get(target.university_id) as { uid: string; status: string } | undefined)
+        : (db
+            .prepare('SELECT teacher_id AS uid, status FROM ums_teachers WHERE lower(teacher_id) = lower(?) LIMIT 1')
+            .get(target.university_id) as { uid: string; status: string } | undefined);
+
+    if (verificationStatus === 'Verified') {
+      if (!matchedUmsRow) {
+        res.status(400).json({
+          error: 'Cannot verify account: no matching record exists in the UIMS directory.',
+        });
+        return;
+      }
+      if (matchedUmsRow.status === 'Suspended') {
+        res.status(400).json({
+          error: 'Cannot verify account while the UIMS student status is Suspended.',
+        });
+        return;
+      }
+    }
+
     const nowIso = new Date().toISOString();
     db.prepare(
       `UPDATE users
-       SET verification_status = ?, verified_at = CASE WHEN ? = 'Verified' THEN datetime('now') ELSE NULL END, updated_at = ?
+       SET verification_status = ?,
+           ums_matched = ?,
+           verified_at = CASE WHEN ? = 'Verified' THEN datetime('now') ELSE NULL END,
+           updated_at = ?
        WHERE id = ?`
-    ).run(verificationStatus, verificationStatus, nowIso, id);
+    ).run(verificationStatus, matchedUmsRow ? 1 : 0, verificationStatus, nowIso, id);
 
-    await pushUserToCloudByUniversityId(target.university_id);
+    if (verificationStatus !== 'Verified') {
+      await revokeAllSessionsForUser(target.university_id);
+    }
 
-    res.json({ message: `Account verification status updated to "${verificationStatus}".` });
+    const synced = await pushUserToCloudByUniversityId(target.university_id);
+    if (!synced) {
+      await pushUserToCloudByUniversityId(target.university_id);
+    }
+
+    res.json({
+      message:
+        verificationStatus === 'Verified'
+          ? 'Account verified against UIMS and synced across all devices.'
+          : `Account status updated to "${verificationStatus}" and active sessions revoked.`,
+    });
   })
 );
 
-// Admin add new UMS Student record
+// Admin update UIMS Student enrollment status (Active / Inactive / Graduated / Suspended)
+umsRouter.patch(
+  '/students/:studentId/status',
+  requireAuth,
+  requireRoles('admin'),
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
+    await ensureCloudSynced(true);
+    const studentId = String(req.params.studentId || '').trim();
+    const parsed = updateStudentStatusSchema.safeParse(req.body);
+    if (!studentId || !parsed.success) {
+      res.status(400).json({ error: 'Invalid student status update.' });
+      return;
+    }
+
+    const row = db
+      .prepare('SELECT student_id, full_name FROM ums_students WHERE lower(student_id) = lower(?) LIMIT 1')
+      .get(studentId) as { student_id: string; full_name: string } | undefined;
+
+    if (!row) {
+      res.status(404).json({ error: 'Student record not found in UIMS.' });
+      return;
+    }
+
+    db.prepare('UPDATE ums_students SET status = ? WHERE student_id = ?').run(
+      parsed.data.status,
+      row.student_id
+    );
+    await pushUmsStudentToCloud(row.student_id);
+
+    // If suspended in UIMS, immediately downgrade linked portal account and revoke active sessions
+    if (parsed.data.status === 'Suspended') {
+      const nowIso = new Date().toISOString();
+      const upd = db
+        .prepare(
+          `UPDATE users
+           SET verification_status = 'Pending', verified_at = NULL, updated_at = ?
+           WHERE role = 'student' AND lower(university_id) = lower(?)`
+        )
+        .run(nowIso, row.student_id);
+      await revokeAllSessionsForUser(row.student_id);
+      if (upd.changes > 0) {
+        await pushUserToCloudByUniversityId(row.student_id);
+      }
+    }
+
+    res.json({
+      message: `UIMS status for ${row.full_name} updated to "${parsed.data.status}".`,
+    });
+  })
+);
+
+// Admin update UIMS Teacher status (Active / On Leave / Inactive)
+umsRouter.patch(
+  '/teachers/:teacherId/status',
+  requireAuth,
+  requireRoles('admin'),
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
+    await ensureCloudSynced(true);
+    const teacherId = String(req.params.teacherId || '').trim();
+    const parsed = updateTeacherStatusSchema.safeParse(req.body);
+    if (!teacherId || !parsed.success) {
+      res.status(400).json({ error: 'Invalid teacher status update.' });
+      return;
+    }
+
+    const row = db
+      .prepare('SELECT teacher_id, full_name FROM ums_teachers WHERE lower(teacher_id) = lower(?) LIMIT 1')
+      .get(teacherId) as { teacher_id: string; full_name: string } | undefined;
+
+    if (!row) {
+      res.status(404).json({ error: 'Teacher record not found in UIMS.' });
+      return;
+    }
+
+    db.prepare('UPDATE ums_teachers SET status = ? WHERE teacher_id = ?').run(
+      parsed.data.status,
+      row.teacher_id
+    );
+    await pushUmsTeacherToCloud(row.teacher_id);
+
+    res.json({
+      message: `UIMS status for ${row.full_name} updated to "${parsed.data.status}".`,
+    });
+  })
+);
+
+// Admin add new UIMS Student record
 umsRouter.post(
   '/students',
   requireAuth,
@@ -424,15 +581,15 @@ umsRouter.post(
         d.status
       );
       await pushUmsStudentToCloud(d.studentId);
-      res.status(201).json({ message: `UMS Student ${d.fullName} (${d.studentId}) added.` });
+      res.status(201).json({ message: `UIMS Student ${d.fullName} (${d.studentId}) added.` });
     } catch (err) {
       console.error('[ums/students/create]', err);
-      res.status(409).json({ error: 'Student ID or email already exists in UMS.' });
+      res.status(409).json({ error: 'Student ID or email already exists in UIMS.' });
     }
   })
 );
 
-// Admin add new UMS Teacher record
+// Admin add new UIMS Teacher record
 umsRouter.post(
   '/teachers',
   requireAuth,
@@ -472,10 +629,10 @@ umsRouter.post(
         d.status
       );
       await pushUmsTeacherToCloud(d.teacherId);
-      res.status(201).json({ message: `UMS Teacher ${d.fullName} (${d.teacherId}) added.` });
+      res.status(201).json({ message: `UIMS Teacher ${d.fullName} (${d.teacherId}) added.` });
     } catch (err) {
       console.error('[ums/teachers/create]', err);
-      res.status(409).json({ error: 'Teacher ID or email already exists in UMS.' });
+      res.status(409).json({ error: 'Teacher ID or email already exists in UIMS.' });
     }
   })
 );
@@ -516,7 +673,7 @@ umsRouter.post(
         | undefined;
 
       if (!student) {
-        res.status(404).json({ error: 'No matching UMS student found for this Student ID.' });
+        res.status(404).json({ error: 'No matching UIMS student found for this Student ID.' });
         return;
       }
       canonicalId = student.student_id;
@@ -537,7 +694,7 @@ umsRouter.post(
         | undefined;
 
       if (!teacher) {
-        res.status(404).json({ error: 'No matching UMS teacher found for this Teacher ID.' });
+        res.status(404).json({ error: 'No matching UIMS teacher found for this Teacher ID.' });
         return;
       }
       canonicalId = teacher.teacher_id;

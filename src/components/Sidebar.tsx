@@ -45,12 +45,12 @@ const ADMIN_NAV: { id: AdminNavPage; label: string; icon: React.ComponentType<{ 
   { id: 'e-library', label: 'e-Library', icon: Globe },
   { id: 'digital-library', label: 'Digital Library', icon: FolderArchive },
   { id: 'academic-search', label: 'Academic Search', icon: Search },
-  { id: 'student-report', label: 'Student Report (UMS)', icon: ClipboardList },
-  { id: 'ums-directory', label: 'UMS & Verification', icon: UserCheck },
+  { id: 'student-report', label: 'Student Report (UIMS)', icon: ClipboardList },
+  { id: 'ums-directory', label: 'UIMS & Verification', icon: UserCheck },
   { id: 'books', label: 'Books', icon: BookOpen },
   { id: 'categories', label: 'Categories', icon: FolderTree },
   { id: 'journals', label: 'Journals', icon: Newspaper },
-  { id: 'theses', label: 'Theses', icon: GraduationCap },
+  { id: 'theses', label: 'Thesis', icon: GraduationCap },
   { id: 'issue-return', label: 'Issue & Return', icon: ArrowLeftRight },
   { id: 'members', label: 'Members', icon: Users },
   { id: 'due-fines', label: 'Due & Fines', icon: Clock },
@@ -66,7 +66,7 @@ const TEACHER_NAV: { id: TeacherNavPage; label: string; icon: React.ComponentTyp
   { id: 'e-library', label: 'e-Library', icon: Globe },
   { id: 'digital-library', label: 'Digital Library', icon: FolderArchive },
   { id: 'academic-search', label: 'Academic Search', icon: Search },
-  { id: 'student-report', label: 'Student Report (UMS)', icon: ClipboardList },
+  { id: 'student-report', label: 'Student Report (UIMS)', icon: ClipboardList },
   { id: 'profile', label: 'Teacher Profile', icon: UserCircle },
 ];
 
@@ -237,8 +237,8 @@ export function Sidebar({
             {role === 'admin'
               ? 'Administrator Console'
               : role === 'teacher'
-              ? 'Teacher Portal · UMS Verified'
-              : 'Student Portal · UMS Verified'}
+              ? 'Teacher Portal · UIMS Verified'
+              : 'Student Portal · UIMS Verified'}
           </p>
         </div>
       )}

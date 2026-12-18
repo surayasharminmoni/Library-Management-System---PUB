@@ -194,8 +194,8 @@ export function QuickSearchModal({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={
                   isAdmin
-                    ? 'Search books, members, journals, or theses...'
-                    : 'Search books, journals, or theses in the catalog...'
+                    ? 'Search books, members, journals, or thesis...'
+                    : 'Search books, journals, or thesis in the catalog...'
                 }
                 className="w-full bg-transparent text-sm text-[#1E293B] placeholder:text-[#1E293B]/45 outline-none"
               />

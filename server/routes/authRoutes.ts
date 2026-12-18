@@ -141,6 +141,13 @@ const createAdminSchema = z
     path: ['confirmPassword'],
   });
 
+const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required.').max(100),
+  email: z.string().trim().email('Enter a valid email address.').max(120).optional(),
+  designation: z.string().trim().min(2, 'Designation is required.').max(80).optional(),
+  phone: z.string().trim().max(30).optional(),
+});
+
 function lookupUmsStudent(studentId: string) {
   return db
     .prepare(
@@ -317,7 +324,7 @@ authRouter.post(
     if (!student) {
       res.status(200).json({
         status: 'Invalid ID',
-        message: 'Invalid ID — No student matching this ID was found in UMS.',
+        message: 'Invalid ID — No student matching this ID was found in UIMS.',
       });
       return;
     }
@@ -330,8 +337,8 @@ authRouter.post(
       message: alreadyRegistered
         ? `This Student ID is already registered (Account status: ${alreadyRegistered.verification_status}).`
         : status === 'Verified'
-        ? 'Verified — Active UMS student record matched. Ready for instant verified registration.'
-        : `Pending — UMS student status is "${student.status}". Registration will require Admin approval before login.`,
+        ? 'Verified — Active UIMS student record matched. Ready for instant verified activation.'
+        : `Pending — UIMS student status is "${student.status}". Account will require Admin approval before sign-in.`,
       profile: {
         universityId: student.student_id,
         fullName: student.full_name,
@@ -351,7 +358,7 @@ authRouter.post(
   if (!teacher) {
     res.status(200).json({
       status: 'Invalid ID',
-      message: 'Invalid ID — No teacher matching this ID was found in UMS.',
+      message: 'Invalid ID — No teacher matching this ID was found in UIMS.',
     });
     return;
   }
@@ -364,8 +371,8 @@ authRouter.post(
     message: alreadyRegistered
       ? `This Teacher ID is already registered (Account status: ${alreadyRegistered.verification_status}).`
       : status === 'Verified'
-      ? 'Verified — Active UMS teacher record matched. Ready for instant verified registration.'
-      : `Pending — UMS teacher status is "${teacher.status}". Registration will require Admin approval before login.`,
+      ? 'Verified — Active UIMS teacher record matched. Ready for instant verified activation.'
+      : `Pending — UIMS teacher status is "${teacher.status}". Account will require Admin approval before sign-in.`,
     profile: {
       universityId: teacher.teacher_id,
       fullName: teacher.full_name,
@@ -416,7 +423,14 @@ authRouter.post(
     if (!student) {
       res.status(404).json({
         status: 'Invalid ID',
-        error: 'Invalid ID — No student matching this ID was found in UMS.',
+        error: 'Invalid ID — No student matching this ID was found in UIMS.',
+      });
+      return;
+    }
+    if (student.status === 'Suspended') {
+      res.status(403).json({
+        status: 'Invalid ID',
+        error: 'This Student ID is currently Suspended in UIMS. Contact Library Administration.',
       });
       return;
     }
@@ -437,7 +451,7 @@ authRouter.post(
     if (!teacher) {
       res.status(404).json({
         status: 'Invalid ID',
-        error: 'Invalid ID — No teacher matching this ID was found in UMS.',
+        error: 'Invalid ID — No teacher matching this ID was found in UIMS.',
       });
       return;
     }
@@ -630,6 +644,31 @@ authRouter.post(
     .prepare('SELECT id, role, university_id FROM users WHERE lower(university_id) = lower(?) LIMIT 1')
     .get(targetOtp.university_id) as { id: number; role: string; university_id: string } | undefined;
 
+  const studentRecord =
+    targetOtp.role === 'student' ? lookupUmsStudent(targetOtp.university_id) : undefined;
+  const teacherRecord =
+    targetOtp.role === 'teacher' ? lookupUmsTeacher(targetOtp.university_id) : undefined;
+
+  if (targetOtp.role === 'student' && !studentRecord) {
+    res.status(404).json({
+      status: 'Invalid ID',
+      error: 'Invalid ID — Student record no longer exists in UIMS.',
+    });
+    return;
+  }
+  if (targetOtp.role === 'teacher' && !teacherRecord) {
+    res.status(404).json({
+      status: 'Invalid ID',
+      error: 'Invalid ID — Teacher record no longer exists in UIMS.',
+    });
+    return;
+  }
+
+  const liveUmsStatus =
+    targetOtp.role === 'student' ? studentRecord!.status : teacherRecord!.status;
+  const nextVerificationStatus: 'Verified' | 'Pending' =
+    liveUmsStatus === 'Active' ? 'Verified' : 'Pending';
+
   if (existingUser) {
     if (existingUser.role !== targetOtp.role) {
       res.status(403).json({
@@ -641,55 +680,59 @@ authRouter.post(
 
     db.prepare(
       `UPDATE users
-       SET password_hash = ?, verification_status = 'Verified', ums_matched = 1, verified_at = datetime('now'), updated_at = ?
+       SET password_hash = ?,
+           verification_status = ?,
+           ums_matched = 1,
+           verified_at = CASE WHEN ? = 'Verified' THEN datetime('now') ELSE NULL END,
+           updated_at = ?
        WHERE id = ?`
-    ).run(passwordHash, nowIso, existingUser.id);
+    ).run(passwordHash, nextVerificationStatus, nextVerificationStatus, nowIso, existingUser.id);
 
     await pushUserWithRetry(existingUser.university_id);
 
     res.status(200).json({
-      status: 'Verified',
-      message: 'Verified — New password set and synced across all devices. You can now sign in.',
+      status: nextVerificationStatus,
+      message:
+        nextVerificationStatus === 'Verified'
+          ? 'Verified — New password set and synced across all devices. You can now sign in.'
+          : `Pending — Password saved, but your UIMS status is "${liveUmsStatus}". Admin approval is required before sign-in.`,
     });
     return;
   }
 
-  if (targetOtp.role === 'student') {
-    const student = lookupUmsStudent(targetOtp.university_id);
-    if (!student) {
-      res.status(404).json({
-        status: 'Invalid ID',
-        error: 'Invalid ID — Student record no longer exists in UMS.',
-      });
-      return;
-    }
-
+  if (targetOtp.role === 'student' && studentRecord) {
+    const student = studentRecord;
     try {
       db.prepare(
         `INSERT INTO users (
           role, university_id, full_name, email, phone, password_hash,
           verification_status, ums_matched, faculty_id, department_id,
           program_id, batch_id, section, verified_at, updated_at
-        ) VALUES ('student', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, ?, ?, datetime('now'), ?)`
+        ) VALUES ('student', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, CASE WHEN ? = 'Verified' THEN datetime('now') ELSE NULL END, ?)`
       ).run(
         student.student_id,
         student.full_name,
         student.email.toLowerCase(),
         student.phone,
         passwordHash,
+        nextVerificationStatus,
         student.faculty_id,
         student.department_id,
         student.program_id,
         student.batch_id,
         student.section,
+        nextVerificationStatus,
         nowIso
       );
 
       await pushUserWithRetry(student.student_id);
 
       res.status(201).json({
-        status: 'Verified',
-        message: `Verified — Account activated for ${student.full_name}. You can now sign in from any device.`,
+        status: nextVerificationStatus,
+        message:
+          nextVerificationStatus === 'Verified'
+            ? `Verified — Account activated for ${student.full_name}. You can now sign in from any device.`
+            : `Pending — Password saved for ${student.full_name}, but UIMS status is "${student.status}". Admin approval is required before sign-in.`,
       });
       return;
     } catch (err) {
@@ -699,39 +742,36 @@ authRouter.post(
     }
   }
 
-  const teacher = lookupUmsTeacher(targetOtp.university_id);
-  if (!teacher) {
-    res.status(404).json({
-      status: 'Invalid ID',
-      error: 'Invalid ID — Teacher record no longer exists in UMS.',
-    });
-    return;
-  }
-
+  const teacher = teacherRecord!;
   try {
     db.prepare(
       `INSERT INTO users (
         role, university_id, full_name, email, phone, password_hash,
         verification_status, ums_matched, faculty_id, department_id,
         designation, verified_at, updated_at
-      ) VALUES ('teacher', ?, ?, ?, ?, ?, 'Verified', 1, ?, ?, ?, datetime('now'), ?)`
+      ) VALUES ('teacher', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, CASE WHEN ? = 'Verified' THEN datetime('now') ELSE NULL END, ?)`
     ).run(
       teacher.teacher_id,
       teacher.full_name,
       teacher.email.toLowerCase(),
       teacher.phone,
       passwordHash,
+      nextVerificationStatus,
       teacher.faculty_id,
       teacher.department_id,
       teacher.designation,
+      nextVerificationStatus,
       nowIso
     );
 
     await pushUserWithRetry(teacher.teacher_id);
 
     res.status(201).json({
-      status: 'Verified',
-      message: `Verified — Account activated for ${teacher.full_name}. You can now sign in from any device.`,
+      status: nextVerificationStatus,
+      message:
+        nextVerificationStatus === 'Verified'
+          ? `Verified — Account activated for ${teacher.full_name}. You can now sign in from any device.`
+          : `Pending — Password saved for ${teacher.full_name}, but UIMS status is "${teacher.status}". Admin approval is required before sign-in.`,
     });
   } catch (err) {
     console.error('[auth/complete-otp-setup/teacher]', err);
@@ -761,13 +801,24 @@ authRouter.post(
     }
 
     const { identifier, password, portal, role } = parsed.data;
-    const cleanIdentifier = identifier.trim();
+    const cleanIdentifier = identifier.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+
+    // If identifier matches an existing local row by email, also pull its exact cloud doc key (university_id) directly
+    const localPreLookup = db
+      .prepare(
+        `SELECT university_id FROM users WHERE lower(email) = lower(?) OR lower(university_id) = lower(?) LIMIT 1`
+      )
+      .get(cleanIdentifier, cleanIdentifier) as { university_id: string } | undefined;
 
     // Direct single-doc fetch + fresh collection sync so passwords set on another device work immediately
-    await Promise.all([
+    const syncTasks: Promise<unknown>[] = [
       pullAccountFromCloudByKey(cleanIdentifier),
       ensureCloudSynced(true),
-    ]);
+    ];
+    if (localPreLookup?.university_id && localPreLookup.university_id.toLowerCase() !== cleanIdentifier.toLowerCase()) {
+      syncTasks.push(pullAccountFromCloudByKey(localPreLookup.university_id));
+    }
+    await Promise.all(syncTasks);
 
     type LoginUserRow = {
       id: number;
@@ -848,10 +899,21 @@ authRouter.post(
       return;
     }
 
+    if (userRow.role === 'student') {
+      const liveStudent = lookupUmsStudent(userRow.university_id);
+      if (liveStudent && liveStudent.status === 'Suspended') {
+        res.status(403).json({
+          status: 'Invalid ID',
+          error: 'Account suspended in UIMS. Please contact the Library Administration.',
+        });
+        return;
+      }
+    }
+
     if (userRow.verification_status === 'Pending') {
       res.status(403).json({
         status: 'Pending',
-        error: 'Pending — Your account is awaiting UMS / Admin verification. Login is only allowed after verification.',
+        error: 'Pending — Your account is awaiting UIMS / Admin verification. Login is only allowed after verification.',
       });
       return;
     }
@@ -1115,6 +1177,61 @@ authRouter.post(
       console.error('[auth/admins/create]', err);
       res.status(409).json({ error: 'Unable to create administrator account. Email may already exist.' });
     }
+  })
+);
+
+// Update authenticated user's profile (keeps TopBar, Profile, Settings & Firestore 100% synced)
+authRouter.patch(
+  '/profile',
+  requireAuth,
+  asyncHandler<AuthedRequest>(async (req, res: Response) => {
+    const parsed = updateProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid profile details.',
+      });
+      return;
+    }
+
+    const currentUser = req.user!;
+    const { fullName, email, designation, phone } = parsed.data;
+    const nextEmail =
+      currentUser.role === 'admin' && email ? email.trim().toLowerCase() : currentUser.email.toLowerCase();
+
+    if (nextEmail !== currentUser.email.toLowerCase()) {
+      const conflict = db
+        .prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND id <> ? LIMIT 1')
+        .get(nextEmail, currentUser.id) as { id: number } | undefined;
+      if (conflict) {
+        res.status(409).json({ error: 'Another account already uses this email address.' });
+        return;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      `UPDATE users
+       SET full_name = ?,
+           email = ?,
+           phone = ?,
+           designation = ?,
+           updated_at = ?
+       WHERE id = ?`
+    ).run(
+      fullName.trim(),
+      nextEmail,
+      phone !== undefined ? phone.trim() : currentUser.phone,
+      designation !== undefined ? designation.trim() : currentUser.designation,
+      nowIso,
+      currentUser.id
+    );
+
+    await pushUserWithRetry(currentUser.universityId);
+    const updatedUser = getSanitizedUserById(currentUser.id);
+    res.json({
+      message: 'Profile updated and synced across all devices.',
+      user: updatedUser,
+    });
   })
 );
 

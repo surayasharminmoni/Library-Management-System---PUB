@@ -209,7 +209,8 @@ const LEGACY_PERSON_NAME_MAP: Record<string, string> = {
   'Prof. Arthur Pendelton': 'Prof. Dr. Kamrul Islam',
   'Prof. David Chen': 'Prof. Dr. Ashraful Alam',
   'Dr. Evelyn Thorne': 'Dr. Farzana Yasmin',
-  'Prof. Dr. Mahmudul Hasan': 'Md. Abdul Karim',
+  'Prof. Dr. Mahmudul Hasan': 'Md. Rafiqul Islam',
+  'Md. Abdul Karim': 'Md. Rafiqul Islam',
 };
 
 function normalizeDatabase(raw: LibraryDatabase): LibraryDatabase {
@@ -255,25 +256,28 @@ function normalizeDatabase(raw: LibraryDatabase): LibraryDatabase {
   }
   if (
     settings.adminName === 'Dr. Clara Hayes' ||
-    settings.adminName === 'Prof. Dr. Mahmudul Hasan'
+    settings.adminName === 'Prof. Dr. Mahmudul Hasan' ||
+    settings.adminName === 'Md. Abdul Karim'
   ) {
-    settings.adminName = 'Md. Abdul Karim';
+    settings.adminName = 'Md. Rafiqul Islam';
   }
   if (!settings.adminId || settings.adminId === 'PUB-ADM-001') {
     settings.adminId = 'PUB-LIB-ADM-01';
   }
   if (
     !settings.adminDesignation ||
-    settings.adminDesignation === 'Chief University Librarian'
+    settings.adminDesignation === 'Chief University Librarian' ||
+    (settings.adminName === 'Md. Rafiqul Islam' && settings.adminDesignation === 'Assistant Librarian')
   ) {
-    settings.adminDesignation = 'Assistant Librarian';
+    settings.adminDesignation = 'Chief Librarian';
   }
   if (
     !settings.adminPhone ||
     settings.adminPhone === '+1 (555) 200-4810' ||
-    settings.adminPhone === '+880 1711-204810'
+    settings.adminPhone === '+880 1711-204810' ||
+    (settings.adminName === 'Md. Rafiqul Islam' && settings.adminPhone === '+880 1313-377056')
   ) {
-    settings.adminPhone = '+880 1313-377056';
+    settings.adminPhone = '+880 1713-377076';
   }
   if (
     !settings.adminOffice ||
@@ -864,7 +868,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     (_identifier: string, _password: string): ActionResult => {
       return {
         ok: false,
-        message: 'Use the server-verified UMS Sign In form.',
+        message: 'Use the server-verified UIMS Sign In form.',
       };
     },
     []

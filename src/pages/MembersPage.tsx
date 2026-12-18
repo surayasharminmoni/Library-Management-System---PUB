@@ -817,7 +817,7 @@ export function MembersPage() {
                       Password:{' '}
                       <span className="font-mono font-semibold text-[#1E293B]">
                         {showProfilePassword
-                          ? viewingMember.password || 'Managed via UMS Auth'
+                          ? viewingMember.password || 'Managed via UIMS Auth'
                           : '••••••••'}
                       </span>
                     </span>
